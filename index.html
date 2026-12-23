@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#faf7f4" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Mosaico Puro" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" href="./icons/icon-192.png" />
+  <title>Mosaico Puro</title>
+</head>
+<body>
+  <div id="app">
+    <canvas id="board" aria-label="Mosaico Puro - Tela Cheia"></canvas>
+
+    <!-- HUB MESA VIVA FULL-BLEED (Opção B Oficial) -->
+    <div id="hub-screen" data-mode="classico" role="region" aria-label="Biblioteca de Mosaicos">
+      <div class="hub-shell">
+        <div class="mesa-stage" id="mesa-stage">
+          <canvas id="hub-live-mosaic" aria-label="Mosaico em destaque — toque nas pedrinhas"></canvas>
+          <div class="mesa-top-scrim" aria-hidden="true"></div>
+          <div class="mesa-bottom-scrim" aria-hidden="true"></div>
+
+          <div class="mesa-topbar">
+            <span class="mesa-brand">Mosaico Puro</span>
+            <span class="mesa-touch-hint">Toque nas pedrinhas</span>
+          </div>
+
+          <div class="mesa-hero-copy">
+            <div class="mesa-hero-text">
+              <div class="mesa-hero-kicker" id="hub-kicker">Obra na mesa • 20×20</div>
+              <h1 class="mesa-hero-title" id="hub-title">Casa no Campo</h1>
+            </div>
+            <button class="mesa-play-btn" id="btn-mesa-play" type="button">Jogar</button>
+          </div>
+        </div>
+
+        <section class="mesa-drawer" id="mesa-drawer" aria-label="Catálogo e Modos">
+          <button class="drawer-handle-btn" id="btn-drawer-toggle" type="button" aria-label="Expandir ou recolher biblioteca">
+            <span class="drawer-handle" aria-hidden="true"></span>
+          </button>
+
+          <div class="drawer-head">
+            <div class="hub-mode-bar" id="hub-mode-bar" role="tablist" aria-label="Modo de jogo">
+              <button class="mode-pill active" data-mode="classico" type="button" role="tab" aria-selected="true">Clássico</button>
+              <button class="mode-pill" data-mode="zen" type="button" role="tab" aria-selected="false">Zen</button>
+              <button class="mode-pill" data-mode="rapida" type="button" role="tab" aria-selected="false">Rápida</button>
+            </div>
+            <button class="hub-badge" id="hub-progress-badge" type="button" title="Progresso neste modo" aria-label="Ver trabalhos concluídos">
+              <span id="hub-progress-text">0 / 12</span>
+            </button>
+          </div>
+
+          <div class="hub-scroll" id="hub-scroll"></div>
+
+          <nav class="hub-nav" id="hub-nav" aria-label="Navegação principal">
+            <button class="nav-tab active" data-tab="biblioteca" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+              <span>Biblioteca</span>
+            </button>
+            <button class="nav-tab" data-tab="colecoes" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+              <span>Coleções</span>
+            </button>
+            <button class="nav-tab" data-tab="diario" type="button">
+              <span class="nav-dot" id="dot-diario" aria-hidden="true"></span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2.5"/><path d="M8 2v4M16 2v4M3 10h18"/></svg>
+              <span>Diário</span>
+            </button>
+            <button class="nav-tab" data-tab="trabalhos" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+              <span>Trabalhos</span>
+            </button>
+          </nav>
+        </section>
+      </div>
+    </div>
+
+    <!-- FLOATING TOP POP-UP CONTROLS -->
+    <div class="hud-top">
+      <div class="float-cluster">
+        <button class="icon-btn" id="btn-levels" type="button" aria-label="Voltar à Biblioteca" title="Biblioteca">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4V4zm9 0h7v7h-7V4zM4 13h7v7H4v-7zm9 0h7v7h-7v-7z"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-restart" type="button" aria-label="Reiniciar nível" title="Reiniciar (R)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+        </button>
+        <button class="zoom-btn" id="btn-zoom-reset" type="button" aria-label="Resetar zoom" title="Resetar zoom">1.0×</button>
+      </div>
+
+      <div class="float-title">
+        <div class="level-title" id="ui-level">Nível 1</div>
+        <div class="level-sub" id="ui-name">Casa no Campo (20×20)</div>
+        <div class="mini-progress"><div class="mini-progress-fill" id="ui-bar"></div></div>
+      </div>
+
+      <div class="float-cluster">
+        <div class="timer-pill" id="ui-timer" title="Tempo">00:00</div>
+        <div class="pct-pill" title="Progresso">
+          <span class="pct-dot" aria-hidden="true"></span>
+          <span id="ui-pct">0%</span>
+        </div>
+        <button class="icon-btn" id="btn-mute" type="button" aria-label="Alternar som" title="Som (M)">
+          <svg id="ic-sound-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
+          <svg id="ic-sound-off" viewBox="0 0 24 24" style="display:none" aria-hidden="true"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- FLOATING BOTTOM POP-UP DOCK -->
+    <div class="hud-bottom">
+      <div class="status-row">
+        <div class="float-pill muted" id="ui-hint">Toque para levantar • Pinça ou scroll para zoom</div>
+        <button class="float-pill held-pill" id="ui-held" type="button" title="Clique para soltar seleção">
+          <span class="held-swatch" id="ui-held-swatch" aria-hidden="true"></span>
+          <span id="ui-held-count">0 flutuando ✕</span>
+        </button>
+        <button class="float-pill tray-toggle-btn" id="btn-tray-toggle" type="button" aria-label="Mostrar ou ocultar bandeja" title="Mostrar ou ocultar bandeja">
+          <span id="ui-tray">0 / 48</span>
+          <span id="ui-tray-arrow" aria-hidden="true">▾</span>
+        </button>
+      </div>
+      <div id="wave-pill"><span class="wave-swatch" id="wave-swatch"></span><span id="wave-label">Onda 1/4</span></div>
+      <div id="zen-bar" role="listbox" aria-label="Cores do Modo Zen"></div>
+      <div id="tray-anchor"></div>
+    </div>
+
+    <!-- GRAND REVEAL SHOWCASE MODAL -->
+    <div class="overlay" id="ov-reveal" role="dialog" aria-modal="true" aria-labelledby="reveal-title">
+      <div class="reveal-modal">
+        <div class="reveal-stage">
+          <canvas id="reveal-canvas"></canvas>
+        </div>
+        <span class="reveal-kicker" id="reveal-kicker">Arte Revelada</span>
+        <h2 class="reveal-title" id="reveal-title">Casa no Campo</h2>
+        <p class="reveal-meta" id="reveal-meta">20×20 • 400 pedrinhas</p>
+        <button class="btn-main" id="btn-start-revealed" type="button">Iniciar</button>
+        <button class="btn-alt" id="btn-close-revealed" type="button">Voltar à Biblioteca</button>
+      </div>
+    </div>
+
+    <!-- WIN MODAL ("Boom de Dopamina" Showcase) -->
+    <div class="overlay" id="ov-win" role="dialog" aria-modal="true" aria-labelledby="win-heading">
+      <div class="modal">
+        <span class="win-badge-kicker" id="win-kicker">✦ Obra Restaurada</span>
+        <div class="win-preview-wrap">
+          <canvas id="win-preview-canvas"></canvas>
+        </div>
+        <h2 id="win-heading">Paisagem Completa!</h2>
+        <p id="win-subtitle">Todas as pastilhas encaixadas com perfeição.</p>
+        <div class="stats-row">
+          <div class="stat-card">
+            <div class="stat-label" id="win-stat1-label">Jogadas</div>
+            <div class="stat-value" id="win-moves">0</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label" id="win-stat2-label">Pico Bandeja</div>
+            <div class="stat-value" id="win-peak">0</div>
+          </div>
+        </div>
+        <button class="btn-main" id="btn-next-level" type="button">Próxima Paisagem</button>
+        <button class="btn-alt" id="btn-replay-win" type="button">Jogar Novamente</button>
+        <button class="btn-alt" id="btn-hub-win" type="button">Voltar à Biblioteca</button>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

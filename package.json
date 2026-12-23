@@ -1,0 +1,35 @@
+{
+  "name": "mosaico-puro",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Mosaico Puro — Jogo de mosaico tátil pastel-esmalte para Android, iOS e YouTube Playables",
+  "scripts": {
+    "dev": "vite --port 5180",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "build:playables": "tsc --noEmit && vite build --base=./",
+    "test": "vitest run",
+    "validate:levels": "vitest run tests/levels.test.ts",
+    "audit:bundle": "node scripts/audit-bundle.mjs",
+    "cap:sync": "cap sync"
+  },
+  "dependencies": {
+    "@capacitor/app": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/haptics": "^7.0.0",
+    "@capacitor/preferences": "^7.0.0",
+    "@capacitor/splash-screen": "^7.0.0",
+    "@capacitor/status-bar": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/cli": "^7.0.0",
+    "@capacitor/ios": "^7.0.0",
+    "@types/node": "^22.10.0",
+    "jsdom": "^25.0.1",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5",
+    "vitest": "^2.1.8"
+  }
+}

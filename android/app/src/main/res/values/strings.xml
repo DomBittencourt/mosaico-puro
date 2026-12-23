@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Mosaico Puro</string>
+    <string name="title_activity_main">Mosaico Puro</string>
+    <string name="package_name">com.delltatopia.mosaicopuro</string>
+    <string name="custom_url_scheme">com.delltatopia.mosaicopuro</string>
+</resources>
