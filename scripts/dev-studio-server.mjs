@@ -149,19 +149,60 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'POST' && url.pathname === '/api/publish') {
-    const step1 = await runShell('npm.cmd run typecheck && npm.cmd test && npm.cmd run build && npm.cmd run audit:bundle');
-    if (!step1.ok) {
-      sendJson(res, 500, { ok: false, stage: 'build/test', log: (step1.stdout + '\n' + step1.stderr).slice(-1200) });
-      return;
+    try {
+      const rawBody = await readBody(req);
+      const parsed = rawBody ? JSON.parse(rawBody) : {};
+
+      // If the user clicked "Publicar no Celular" directly without clicking "Adicionar Fase ao Jogo" first,
+      // automatically save the current generated level if it isn't in catalogs.ts yet!
+      let autoAddedName = null;
+      if (parsed && parsed.autoSaveLevel && parsed.level && Array.isArray(parsed.level.art)) {
+        insertLevelIntoCatalog(parsed.target || 'both', parsed.level);
+        autoAddedName = parsed.level.name;
+      }
+
+      // Check if there are actually any pending changes to publish
+      const statusRes = await runShell('git status --porcelain src/levels/catalogs.ts');
+      if (!statusRes.stdout.trim()) {
+        sendJson(res, 200, {
+          ok: true,
+          alreadyUpToDate: true,
+          stage: 'up-to-date',
+          log: '✓ Nenhuma alteração pendente — o jogo no celular já está atualizado com a última versão!'
+        });
+        return;
+      }
+
+      // Bump SW cache tag so iPhone/Android PWA refreshes immediately on reopen
+      const swPath = path.join(ROOT, 'public', 'sw.js');
+      if (fs.existsSync(swPath)) {
+        const swSrc = fs.readFileSync(swPath, 'utf8');
+        const tag = `mosaico-puro-v3-${Date.now().toString(36)}`;
+        fs.writeFileSync(swPath, swSrc.replace(/const CACHE_NAME = '[^']+';/, `const CACHE_NAME = '${tag}';`), 'utf8');
+      }
+
+      const step1 = await runShell('npm.cmd run typecheck && npm.cmd test && npm.cmd run build && npm.cmd run audit:bundle');
+      if (!step1.ok) {
+        sendJson(res, 500, { ok: false, stage: 'build/test', log: (step1.stdout + '\n' + step1.stderr).slice(-1200) });
+        return;
+      }
+
+      const commitMsg = autoAddedName
+        ? `content: fase "${autoAddedName.replace(/"/g, '')}" via Estudio Dev`
+        : 'content: nova fase pixelada via Estudio Dev';
+      const step2 = await runShell(
+        `git add src/levels/catalogs.ts public/sw.js && git commit -m "${commitMsg}" && git push origin main`
+      );
+      sendJson(res, step2.ok ? 200 : 500, {
+        ok: step2.ok,
+        autoAddedName,
+        stage: 'git-push',
+        levels: listCatalogSummaries(),
+        log: (step2.stdout + '\n' + step2.stderr).slice(-1200)
+      });
+    } catch (err) {
+      sendJson(res, 500, { ok: false, stage: 'publish', log: String(err.message || err) });
     }
-    const step2 = await runShell(
-      'git add src/levels/catalogs.ts && git commit -m "content: nova fase pixelada via Estudio Dev" && git push origin main'
-    );
-    sendJson(res, step2.ok ? 200 : 500, {
-      ok: step2.ok,
-      stage: 'git-push',
-      log: (step2.stdout + '\n' + step2.stderr).slice(-1200)
-    });
     return;
   }
 

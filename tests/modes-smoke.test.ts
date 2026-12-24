@@ -73,7 +73,7 @@ describe('Mosaico Puro — Smoke Test Integrado dos 3 Modos & UI Hub', () => {
     expect(document.getElementById('btn-mesa-play')).not.toBeNull();
     expect(document.getElementById('mesa-drawer')).not.toBeNull();
     const classicCards = document.querySelectorAll('#hub-scroll .art-card');
-    expect(classicCards.length).toBe(12);
+    expect(classicCards.length).toBeGreaterThanOrEqual(12);
     // Mystery cards have .mystery-veil with 10 motes and NO yellow star svg
     const firstVeil = classicCards[0].querySelector('.mystery-veil');
     expect(firstVeil).not.toBeNull();
@@ -84,7 +84,7 @@ describe('Mosaico Puro — Smoke Test Integrado dos 3 Modos & UI Hub', () => {
     zenTab.click();
     expect(document.getElementById('hub-screen')!.getAttribute('data-mode')).toBe('zen');
     const zenCards = document.querySelectorAll('#hub-scroll .art-card');
-    expect(zenCards.length).toBe(12);
+    expect(zenCards.length).toBeGreaterThanOrEqual(12);
 
     // 3. Switch to Rápida mode -> 3 direct playable quick-cards + 8x8 gallery
     const rapidaTab = document.querySelector<HTMLButtonElement>('.mode-pill[data-mode="rapida"]')!;
@@ -93,7 +93,7 @@ describe('Mosaico Puro — Smoke Test Integrado dos 3 Modos & UI Hub', () => {
     const quickCards = document.querySelectorAll('#hub-scroll .quick-card');
     expect(quickCards.length).toBe(3);
     const sprintGallery = document.querySelectorAll('#hub-scroll .art-card');
-    expect(sprintGallery.length).toBe(8);
+    expect(sprintGallery.length).toBeGreaterThanOrEqual(8);
 
     // 4. Launch Sprint 8x8 directly from Quick Card 0 -> hides Hub and enters board
     (quickCards[0] as HTMLButtonElement).click();

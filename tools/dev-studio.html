@@ -625,6 +625,7 @@
       zoom: 1,
       manualTier: null,
       generated: null,
+      savedCurrentHash: null,
       debounceTimer: null
     };
 
@@ -1009,6 +1010,7 @@
       btnCopy.disabled = false;
       btnSave.disabled = !state.serverOnline;
       btnPublish.disabled = !state.serverOnline;
+      state.savedCurrentHash = null;
 
       renderPreviews();
       renderPaletteBar();
@@ -1228,14 +1230,16 @@
       btnSave.disabled = true;
       setLog('Salvando fase no catálogo src/levels/catalogs.ts e validando derangement...');
       try {
+        const payload = buildLevelPayload();
         const res = await fetch('/api/levels', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ target: selTarget.value, level: buildLevelPayload() })
+          body: JSON.stringify({ target: selTarget.value, level: payload })
         });
         const data = await res.json();
         if (data.ok) {
-          setLog(`✓ Fase adicionada ao catálogo!\nValidação automática: ${data.validated ? 'PASS' : 'ATENÇÃO'}\n${data.validationLog || ''}`);
+          state.savedCurrentHash = `${payload.id}:${payload.art.length}x${payload.art[0].length}`;
+          setLog(`✓ Fase "${payload.name}" adicionada ao catálogo!\nAgora clique em "Publicar no Celular" para enviar ao link.\nValidação: ${data.validated ? 'PASS' : 'ATENÇÃO'}`);
         } else {
           setLog(`Erro: ${data.error}`);
         }
@@ -1248,11 +1252,35 @@
     btnPublish.addEventListener('click', async () => {
       if (!state.serverOnline) return;
       btnPublish.disabled = true;
-      setLog('Executando testes, build, auditoria e publicando no GitHub Pages...');
+      const payload = state.generated ? buildLevelPayload() : null;
+      const curHash = payload ? `${payload.id}:${payload.art.length}x${payload.art[0].length}` : null;
+      const autoSaveLevel = Boolean(payload && state.savedCurrentHash !== curHash);
+      setLog(
+        autoSaveLevel
+          ? `Adicionando "${payload.name}" ao catálogo, validando testes e publicando no GitHub Pages (~30s)...`
+          : 'Executando testes, build, auditoria e publicando no GitHub Pages (~30s)...'
+      );
       try {
-        const res = await fetch('/api/publish', { method: 'POST' });
+        const res = await fetch('/api/publish', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(
+            autoSaveLevel
+              ? { autoSaveLevel: true, target: selTarget.value, level: payload }
+              : { autoSaveLevel: false }
+          )
+        });
         const data = await res.json();
-        setLog(data.ok ? `✓ Publicado com sucesso!\n${data.log}` : `Falha em ${data.stage}:\n${data.log}`);
+        if (data.ok) {
+          if (curHash) state.savedCurrentHash = curHash;
+          setLog(
+            data.alreadyUpToDate
+              ? data.log
+              : `✓ Publicado com sucesso! Em ~30s já estará no link do celular (https://dombittencourt.github.io/mosaico-puro/).\n${data.log || ''}`
+          );
+        } else {
+          setLog(`Falha em ${data.stage}:\n${data.log}`);
+        }
       } catch (err) {
         setLog(`Erro ao publicar: ${err}`);
       }
