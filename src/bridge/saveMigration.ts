@@ -1,4 +1,4 @@
-import type { SaveStateV8 } from '../core/types';
+import type { InProgressEntry, SaveStateV8 } from '../core/types';
 
 export const SAVE_KEY_V7 = 'mosaico_puro_save_v7';
 export const SAVE_KEY_V8 = 'mosaico_puro_save_v8';
@@ -14,9 +14,38 @@ export function createDefaultSaveState(): SaveStateV8 {
     bestSprint: {},
     best60s: 0,
     dailyHistory: [],
+    inProgress: {},
     audioMuted: false,
     hapticsEnabled: true
   };
+}
+
+export function encodeUint8B64(arr: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < arr.length; i++) {
+    bin += String.fromCharCode(arr[i]);
+  }
+  if (typeof btoa === 'function') return btoa(bin);
+  return Buffer.from(arr).toString('base64');
+}
+
+export function decodeUint8B64(b64: string, expectedLen: number): Uint8Array | null {
+  try {
+    let bin = '';
+    if (typeof atob === 'function') {
+      bin = atob(b64);
+    } else {
+      bin = Buffer.from(b64, 'base64').toString('binary');
+    }
+    if (bin.length !== expectedLen) return null;
+    const out = new Uint8Array(expectedLen);
+    for (let i = 0; i < expectedLen; i++) {
+      out[i] = bin.charCodeAt(i) & 255;
+    }
+    return out;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -59,7 +88,6 @@ export function migrateSaveData(raw: unknown, maxClassicLevels = 64): SaveStateV
     for (const [k, v] of Object.entries(obj.bestSprint as Record<string, unknown>)) {
       if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
         base.bestSprint[k] = Math.round(v);
-        // If v7 recorded a sprint/cor record, promote that exact submode key
         if (k.startsWith('rapida-sprint:') || k.startsWith('rapida-cor:')) {
           completedSet.add(k);
           const idxPart = k.split(':')[1];
@@ -72,13 +100,11 @@ export function migrateSaveData(raw: unknown, maxClassicLevels = 64): SaveStateV
   if (Array.isArray(obj.completedKeys)) {
     for (const k of obj.completedKeys) {
       if (typeof k !== 'string') continue;
-      // Legacy v7 stored quick wins as 'rapida:<idx>'. Map cleanly:
       if (k.startsWith('rapida:')) {
         const idxPart = k.slice('rapida:'.length);
         const hasSprint = Boolean(base.bestSprint[`rapida-sprint:${idxPart}`]);
         const hasCor = Boolean(base.bestSprint[`rapida-cor:${idxPart}`]);
         if (!hasSprint && !hasCor) {
-          // Default legacy 'rapida:idx' to sprint so player never loses completion count
           completedSet.add(`rapida-sprint:${idxPart}`);
         }
         revealedSet.add(`rapida:${idxPart}`);
@@ -102,7 +128,32 @@ export function migrateSaveData(raw: unknown, maxClassicLevels = 64): SaveStateV
   }
 
   if (Array.isArray(obj.dailyHistory)) {
-    base.dailyHistory = obj.dailyHistory.filter((d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d));
+    base.dailyHistory = obj.dailyHistory.filter(
+      (d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)
+    );
+  }
+
+  if (obj.inProgress && typeof obj.inProgress === 'object') {
+    const cleanProg: Record<string, InProgressEntry> = {};
+    for (const [k, v] of Object.entries(obj.inProgress as Record<string, unknown>)) {
+      if (!v || typeof v !== 'object') continue;
+      const e = v as Record<string, unknown>;
+      if (typeof e.beadB64 === 'string' && typeof e.lockedB64 === 'string') {
+        cleanProg[k] = {
+          beadB64: e.beadB64,
+          lockedB64: e.lockedB64,
+          tray: Array.isArray(e.tray)
+            ? e.tray.filter((n): n is number => typeof n === 'number' && Number.isInteger(n))
+            : [],
+          moves: typeof e.moves === 'number' ? Math.max(0, Math.floor(e.moves)) : 0,
+          peakTray: typeof e.peakTray === 'number' ? Math.max(0, Math.floor(e.peakTray)) : 0,
+          elapsedSec: typeof e.elapsedSec === 'number' ? Math.max(0, e.elapsedSec) : 0,
+          activeZenColor: typeof e.activeZenColor === 'number' ? e.activeZenColor : 0,
+          updatedAt: typeof e.updatedAt === 'number' ? e.updatedAt : 0
+        };
+      }
+    }
+    base.inProgress = cleanProg;
   }
 
   if (typeof obj.audioMuted === 'boolean') base.audioMuted = obj.audioMuted;

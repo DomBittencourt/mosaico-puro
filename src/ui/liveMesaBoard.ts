@@ -1,13 +1,14 @@
 import { AudioFX } from '../audio/audioFx';
 import { Bridge } from '../bridge/platformBridge';
-import { COLOR_HEX, KEY_TO_ID, shadeHex } from '../core/palette';
+import { getLevelPalette, resolveCellColorId, shadeHex } from '../core/palette';
 import type { LevelDef } from '../core/types';
+import { drawCroppedArtwork, drawMosaicVitreousGlaze, getArtworkImage } from './artworkLoader';
 import { rrPath } from './sprites';
 
 /**
  * Full-Bleed Living Mosaic Stage for the Option B Hub ("Mesa Viva Full-Bleed").
- * Renders crisp, vibrant vector cabochon tiles at native screen resolution (zero blurry upscaling!)
- * so the artwork stays crystal-clear whether 6x6, 8x8, 16x16 or 20x20, on mobile or desktop.
+ * Renders "Esmalte Vivo" HD artwork overlaid with interactive ceramic tesserae:
+ * tapping or sweeping across the Hub ripples 3x3 glazed tiles with golden specular light and marimba notes.
  */
 export class LiveMesaBoard {
   private canvas: HTMLCanvasElement;
@@ -37,15 +38,22 @@ export class LiveMesaBoard {
     this.resize();
   }
 
-  private getGridMetrics(rows: number, cols: number): { cell: number; ox: number; oy: number } {
-    // Fit nicely without absurd giant upscaled squares on 8x8 or wide screens
-    const coverCell = Math.max(this.width / cols, this.height / rows);
-    const cell = Math.min(coverCell, 42);
-    // If capped on very small grids (e.g. 8x8), tile-fit centered nicely inside the stage
-    const finalCell = Math.max(cell, Math.min(this.width / cols, this.height / rows));
-    const ox = (this.width - cols * finalCell) * 0.5;
-    const oy = (this.height - rows * finalCell) * 0.5;
-    return { cell: finalCell, ox, oy };
+  private getStageCellGrid(rows: number, cols: number): {
+    visCols: number;
+    visRows: number;
+    cellW: number;
+    cellH: number;
+  } {
+    // Cap interactive stage overlay grid density so pulses stay tactile and sculptural even on 42x63 Legendary levels
+    const scale = Math.max(cols, rows) > 28 ? 0.5 : 1;
+    const visCols = Math.max(6, Math.round(cols * scale));
+    const visRows = Math.max(6, Math.round(rows * scale));
+    return {
+      visCols,
+      visRows,
+      cellW: this.width / visCols,
+      cellH: this.height / visRows
+    };
   }
 
   private bindInput(): void {
@@ -55,16 +63,14 @@ export class LiveMesaBoard {
       if (rect.width <= 0 || rect.height <= 0) return;
 
       const art = this.level.art;
-      const rows = art.length;
-      const cols = art[0].length;
+      const { visCols, visRows, cellW, cellH } = this.getStageCellGrid(art.length, art[0].length);
       const x = ((clientX - rect.left) / rect.width) * this.width;
       const y = ((clientY - rect.top) / rect.height) * this.height;
-      const { cell, ox, oy } = this.getGridMetrics(rows, cols);
-      const c = Math.floor((x - ox) / cell);
-      const r = Math.floor((y - oy) / cell);
-      if (r < 0 || r >= rows || c < 0 || c >= cols) return;
+      const c = Math.floor(x / cellW);
+      const r = Math.floor(y / cellH);
+      if (r < 0 || r >= visRows || c < 0 || c >= visCols) return;
 
-      const centerIdx = r * cols + c;
+      const centerIdx = r * visCols + c;
       if (isDrag && centerIdx === this.lastTouchedCell) return;
       this.lastTouchedCell = centerIdx;
 
@@ -73,9 +79,9 @@ export class LiveMesaBoard {
         for (let dc = -1; dc <= 1; dc++) {
           const nr = r + dr;
           const nc = c + dc;
-          if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
-            const k = nr * cols + nc;
-            const strength = Math.max(0.25, 1 - Math.hypot(dr, dc) * 0.28);
+          if (nr >= 0 && nr < visRows && nc >= 0 && nc < visCols) {
+            const k = nr * visCols + nc;
+            const strength = Math.max(0.26, 1 - Math.hypot(dr, dc) * 0.28);
             const cur = this.pulses.get(k) || 0;
             if (strength > cur) this.pulses.set(k, strength);
           }
@@ -123,17 +129,16 @@ export class LiveMesaBoard {
     this.level = level;
     if (changed) {
       this.pulses.clear();
-      const rows = level.art.length;
-      const cols = level.art[0].length;
-      const mr = (rows / 2) | 0;
-      const mc = (cols / 2) | 0;
+      const { visCols, visRows } = this.getStageCellGrid(level.art.length, level.art[0].length);
+      const mr = (visRows / 2) | 0;
+      const mc = (visCols / 2) | 0;
       for (let dr = -2; dr <= 2; dr++) {
         for (let dc = -2; dc <= 2; dc++) {
           const nr = mr + dr;
           const nc = mc + dc;
-          if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
+          if (nr >= 0 && nr < visRows && nc >= 0 && nc < visCols) {
             const d = Math.hypot(dr, dc);
-            if (d <= 2.4) this.pulses.set(nr * cols + nc, Math.max(0.25, 1 - d * 0.28));
+            if (d <= 2.4) this.pulses.set(nr * visCols + nc, Math.max(0.25, 1 - d * 0.28));
           }
         }
       }
@@ -164,15 +169,16 @@ export class LiveMesaBoard {
   private loop = (ts: number): void => {
     this.rafId = null;
     if (!this.active) return;
+
     if (!this.lastTs) this.lastTs = ts;
     const dt = Math.min(0.05, (ts - this.lastTs) / 1000);
     this.lastTs = ts;
     this.clock += dt;
 
-    for (const [k, p] of this.pulses.entries()) {
-      const next = p - dt * 2.4;
-      if (next <= 0) this.pulses.delete(k);
-      else this.pulses.set(k, next);
+    for (const [k, v] of this.pulses.entries()) {
+      const nv = v - dt * 1.65;
+      if (nv <= 0.01) this.pulses.delete(k);
+      else this.pulses.set(k, nv);
     }
 
     this.draw();
@@ -181,57 +187,79 @@ export class LiveMesaBoard {
     }
   };
 
-  private draw(): void {
-    const ctx = this.ctx;
+  draw(): void {
+    const g = this.ctx;
     const lvl = this.level;
-    if (!ctx || !lvl) return;
+    if (!g || !lvl) return;
 
     const { width: w, height: h, dpr } = this;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    // Sunlit background fill behind tiles
-    const skyBg = ctx.createLinearGradient(0, 0, 0, h);
-    skyBg.addColorStop(0, '#c8e7ff');
-    skyBg.addColorStop(1, '#e8f4ff');
-    ctx.fillStyle = skyBg;
-    ctx.fillRect(0, 0, w, h);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const art = lvl.art;
     const rows = art.length;
     const cols = art[0].length;
-    const { cell, ox, oy } = this.getGridMetrics(rows, cols);
-    const t = this.clock;
+    const hdImg = getArtworkImage(lvl.imageUrl, () => {
+      if (this.level && this.level.id === lvl.id) this.draw();
+    });
+
+    if (hdImg) {
+      g.fillStyle = '#18171a';
+      g.fillRect(0, 0, w, h);
+      drawCroppedArtwork(g, hdImg, lvl.imageCrop, 0, 0, w, h, 'cover');
+
+      const { visCols, visRows, cellW, cellH } = this.getStageCellGrid(rows, cols);
+      drawMosaicVitreousGlaze(g, 0, 0, w, h, visCols, visRows, 1.05);
+
+      // Interactive ceramic glass shimmer & touch ripples
+      for (let r = 0; r < visRows; r++) {
+        for (let c = 0; c < visCols; c++) {
+          const idx = r * visCols + c;
+          const pulse = this.pulses.get(idx) || 0;
+          const wave = this.reducedMotion
+            ? 0
+            : Math.max(0, Math.sin(this.clock * 1.7 - (c * 0.28 + r * 0.22)) - 0.82) * 0.55;
+          const glow = Math.min(1, pulse * 0.85 + wave);
+          if (glow <= 0.015) continue;
+
+          const x = c * cellW;
+          const y = r * cellH;
+          const pad = pulse > 0.05 ? -pulse * 1.4 : 0.6;
+          const tw = cellW - pad * 2;
+          const th = cellH - pad * 2;
+          const rad = Math.max(2, Math.min(cellW, cellH) * 0.2);
+
+          g.fillStyle = `rgba(255, 248, 225, ${(glow * 0.34).toFixed(3)})`;
+          rrPath(g, x + pad, y + pad, tw, th, rad);
+          g.fill();
+
+          if (pulse > 0.04) {
+            g.strokeStyle = `rgba(255, 255, 255, ${(pulse * 0.86).toFixed(3)})`;
+            g.lineWidth = 1.4;
+            rrPath(g, x + pad + 0.5, y + pad + 0.5, tw - 1, th - 1, rad);
+            g.stroke();
+          }
+        }
+      }
+      return;
+    }
+
+    // Fallback while HD image decodes (or in unit tests)
+    const pal = getLevelPalette(lvl);
+    const cell = Math.max(w / cols, h / rows);
+    const ox = (w - cols * cell) * 0.5;
+    const oy = (h - rows * cell) * 0.5;
+
+    g.fillStyle = pal[0] || '#1e1d1b';
+    g.fillRect(0, 0, w, h);
 
     for (let r = 0; r < rows; r++) {
-      const rowStr = art[r];
       for (let c = 0; c < cols; c++) {
-        const key = r * cols + c;
-        const p = this.pulses.get(key) || 0;
-        const cid = KEY_TO_ID[rowStr[c]] ?? 0;
-        const hex = COLOR_HEX[cid];
-        const scale = 1 + Math.sin(p * Math.PI) * 0.2;
-        const s = cell * 0.9 * scale;
-        const cx = ox + (c + 0.5) * cell;
-        const cy = oy + (r + 0.5) * cell;
-        const x = cx - s * 0.5;
-        const y = cy - s * 0.5;
-        const rad = Math.max(3, s * 0.24);
-
-        // Crisp native vector cabochon tile (never blurry at any screen size!)
-        const grad = ctx.createLinearGradient(x, y, x, y + s);
-        grad.addColorStop(0, shadeHex(hex, 18));
-        grad.addColorStop(0.55, hex);
-        grad.addColorStop(1, shadeHex(hex, -14));
-        ctx.fillStyle = grad;
-        rrPath(ctx, x, y, s, s, rad);
-        ctx.fill();
-
-        // Delicate specular top glint + sunlit breathing shimmer wave
-        const wave = Math.sin(t * 1.8 - (r + c) * 0.38);
-        const glintAlpha = Math.min(0.75, 0.28 + (wave > 0.65 ? 0.22 : 0) + p * 0.42);
-        ctx.fillStyle = `rgba(255, 255, 255, ${glintAlpha})`;
-        rrPath(ctx, x + s * 0.16, y + s * 0.14, s * 0.38, s * 0.14, Math.max(2, s * 0.07));
-        ctx.fill();
+        const id = resolveCellColorId(lvl, art[r][c]);
+        const hex = pal[id] || pal[0];
+        const x = ox + c * cell;
+        const y = oy + r * cell;
+        g.fillStyle = shadeHex(hex, 0);
+        g.fillRect(x, y, cell + 0.5, cell + 0.5);
       }
     }
   }

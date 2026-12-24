@@ -38,7 +38,7 @@ function createMock2DContext() {
   };
 }
 
-describe('Mosaico Puro — Smoke Test Integrado dos 3 Modos & UI Hub', () => {
+describe('Mosaico Puro — Smoke Test Integrado dos 3 Modos, 6 Níveis & UI Hub', () => {
   beforeEach(() => {
     const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
     const bodyMatch = html.match(/<body>([\s\S]*?)<script/i);
@@ -57,36 +57,45 @@ describe('Mosaico Puro — Smoke Test Integrado dos 3 Modos & UI Hub', () => {
     Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true });
     Object.defineProperty(window, 'innerHeight', { value: 844, configurable: true });
 
-    HTMLCanvasElement.prototype.getContext = vi.fn(() => createMock2DContext() as unknown as CanvasRenderingContext2D) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = vi.fn(
+      () => createMock2DContext() as unknown as CanvasRenderingContext2D
+    ) as unknown as typeof HTMLCanvasElement.prototype.getContext;
   });
 
-  it('inicializa o Hub Biblioteca, alterna entre Clássico, Zen e Rápida (3 submodos) e navega pelas 4 abas inferiores', async () => {
+  it('inicializa o Hub com Iniciante HD, filtra os 6 níveis até Lendário, alterna Zen/Rápida e navega pelas 4 abas', async () => {
     const { startMosaicoPuroApp } = await import('../src/main');
     startMosaicoPuroApp();
-    // Wait microtasks for async boot()
     await new Promise((r) => setTimeout(r, 25));
 
-    // 1. Clássico mode active by default with Live Mesa Board + 12 cards
+    // 1. Clássico mode active by default with Iniciante HD masterpiece on the Live Mesa Stage
     const hubTitle = document.getElementById('hub-title')!;
-    expect(hubTitle.textContent).toBe('Casa no Campo');
-    expect(document.getElementById('hub-live-mosaic')).not.toBeNull();
-    expect(document.getElementById('btn-mesa-play')).not.toBeNull();
-    expect(document.getElementById('mesa-drawer')).not.toBeNull();
+    const hubKicker = document.getElementById('hub-kicker')!;
+    expect(hubTitle.textContent).toBe('Falésias de Esmeralda');
+    expect(hubKicker.textContent).toContain('Iniciante');
+    expect(hubKicker.textContent).toContain('10×15');
+
     const classicCards = document.querySelectorAll('#hub-scroll .art-card');
     expect(classicCards.length).toBe(12);
-    // Mystery cards have .mystery-veil with 10 motes and NO yellow star svg
     const firstVeil = classicCards[0].querySelector('.mystery-veil');
     expect(firstVeil).not.toBeNull();
     expect(firstVeil!.querySelectorAll('.mote').length).toBe(10);
 
-    // 2. Switch to Zen mode
+    // 2. Filter by Lendário tier -> puts Vila sob o Crepúsculo (42x63) on stage and shows 2 Lendário cards
+    const lendarioBtn = document.querySelector<HTMLButtonElement>('.hub-cat-btn[data-tier="lendario"]')!;
+    expect(lendarioBtn).not.toBeNull();
+    lendarioBtn.click();
+    expect(hubTitle.textContent).toBe('Vila sob o Crepúsculo');
+    expect(hubKicker.textContent).toContain('Lendário');
+    expect(hubKicker.textContent).toContain('42×63');
+    expect(document.querySelectorAll('#hub-scroll .art-card').length).toBe(2);
+
+    // 3. Switch to Zen mode -> resets tier filter to Todos (12 obras)
     const zenTab = document.querySelector<HTMLButtonElement>('.mode-pill[data-mode="zen"]')!;
     zenTab.click();
     expect(document.getElementById('hub-screen')!.getAttribute('data-mode')).toBe('zen');
-    const zenCards = document.querySelectorAll('#hub-scroll .art-card');
-    expect(zenCards.length).toBe(12);
+    expect(document.querySelectorAll('#hub-scroll .art-card').length).toBe(12);
 
-    // 3. Switch to Rápida mode -> 3 direct playable quick-cards + 8x8 gallery
+    // 4. Switch to Rápida mode -> 3 direct playable quick-cards + 8x8 HD crops gallery
     const rapidaTab = document.querySelector<HTMLButtonElement>('.mode-pill[data-mode="rapida"]')!;
     rapidaTab.click();
     expect(document.getElementById('hub-screen')!.getAttribute('data-mode')).toBe('rapida');
@@ -95,13 +104,13 @@ describe('Mosaico Puro — Smoke Test Integrado dos 3 Modos & UI Hub', () => {
     const sprintGallery = document.querySelectorAll('#hub-scroll .art-card');
     expect(sprintGallery.length).toBe(8);
 
-    // 4. Launch Sprint 8x8 directly from Quick Card 0 -> hides Hub and enters board
+    // 5. Launch Sprint 8x8 directly from Quick Card 0 -> hides Hub and enters board
     (quickCards[0] as HTMLButtonElement).click();
     const hubScreen = document.getElementById('hub-screen')!;
     expect(hubScreen.classList.contains('hidden')).toBe(true);
     expect(document.getElementById('ui-level')!.textContent).toBe('Sprint 8×8');
 
-    // Return to Hub and test bottom tabs (Coleções, Diário, Trabalhos) -> drawer expands cleanly
+    // Return to Hub and test bottom tabs (Coleções, Diário, Trabalhos)
     document.getElementById('btn-levels')!.click();
     expect(hubScreen.classList.contains('hidden')).toBe(false);
 

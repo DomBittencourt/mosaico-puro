@@ -1,4 +1,13 @@
+import type { LevelDef } from './types';
+
 export const EMPTY = 255;
+
+export const PALETTE_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+export const CHAR_TO_INDEX: Record<string, number> = Object.create(null);
+for (let i = 0; i < PALETTE_CHARS.length; i++) {
+  CHAR_TO_INDEX[PALETTE_CHARS[i]] = i;
+}
 
 export const COLOR_KEYS = ['S', 'W', 'Y', 'T', 'C', 'B', 'K', 'A', 'L', 'G', 'F'] as const;
 export type ColorKey = (typeof COLOR_KEYS)[number];
@@ -22,8 +31,22 @@ for (let i = 0; i < COLOR_KEYS.length; i++) {
   KEY_TO_ID[COLOR_KEYS[i]] = i;
 }
 
+export function getLevelPalette(lvl: Pick<LevelDef, 'palette'>): readonly string[] {
+  return lvl.palette && lvl.palette.length > 0 ? lvl.palette : COLOR_HEX;
+}
+
+export function resolveCellColorId(lvl: Pick<LevelDef, 'palette'>, ch: string): number {
+  if (lvl.palette && lvl.palette.length > 0) {
+    const idx = CHAR_TO_INDEX[ch];
+    return idx !== undefined && idx < lvl.palette.length ? idx : 0;
+  }
+  const legacy = KEY_TO_ID[ch];
+  return legacy !== undefined ? legacy : 0;
+}
+
 export function shadeHex(hex: string, amount: number): string {
-  const n = parseInt(hex.slice(1), 16);
+  const clean = hex && hex.startsWith('#') ? hex.slice(1) : '6ec3ff';
+  const n = parseInt(clean, 16) || 0;
   const r = Math.max(0, Math.min(255, ((n >> 16) & 255) + amount));
   const g = Math.max(0, Math.min(255, ((n >> 8) & 255) + amount));
   const b = Math.max(0, Math.min(255, (n & 255) + amount));
@@ -31,7 +54,8 @@ export function shadeHex(hex: string, amount: number): string {
 }
 
 export function isLightHex(hex: string): boolean {
-  const n = parseInt(hex.slice(1), 16);
+  const clean = hex && hex.startsWith('#') ? hex.slice(1) : '6ec3ff';
+  const n = parseInt(clean, 16) || 0;
   const lum = 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
   return lum > 175;
 }

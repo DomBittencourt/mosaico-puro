@@ -336,7 +336,7 @@ canvas#board {
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(23, 22, 20, 0.48);
+  background: rgba(18, 17, 20, 0.76);
   z-index: 30;
   opacity: 0;
   pointer-events: none;
@@ -381,20 +381,22 @@ canvas#board {
 
 .win-preview-wrap {
   position: relative;
-  width: min(172px, 52vw);
-  aspect-ratio: 1 / 1;
+  width: fit-content;
+  max-width: 100%;
   margin: 0 auto 12px;
   border-radius: 16px;
   overflow: hidden;
   border: 1px solid var(--line-strong);
-  background: #eef6ff;
-  box-shadow: 0 12px 26px rgba(23, 22, 20, 0.14);
+  background: #18171a;
+  box-shadow: 0 12px 26px rgba(23, 22, 20, 0.16);
 }
 
 .win-preview-wrap canvas {
-  width: 100%;
-  height: 100%;
   display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: min(228px, 34vh);
 }
 
 .modal h2 {
@@ -762,7 +764,7 @@ canvas#hub-live-mosaic {
 .hub-cats {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 8px;
   overflow-x: auto;
   padding: 0 0 12px;
   scrollbar-width: none;
@@ -854,12 +856,16 @@ canvas#hub-live-mosaic {
 .art-thumb-wrap {
   position: relative;
   width: 100%;
-  aspect-ratio: 1 / 1;
+  aspect-ratio: 3 / 4;
   border-radius: 15px;
   overflow: hidden;
   border: 1px solid var(--line-strong);
-  background: var(--paper-soft);
+  background: #18171a;
   transition: transform 0.2s var(--ease-soft), border-color 0.18s ease;
+}
+
+#hub-screen[data-mode="rapida"] .art-thumb-wrap {
+  aspect-ratio: 1 / 1;
 }
 
 .art-card.on-stage .art-thumb-wrap {
@@ -897,6 +903,12 @@ canvas#hub-live-mosaic {
 .art-pill.done {
   background: #e6f9f0;
   color: #116b41;
+}
+
+.art-pill.in-progress {
+  background: #171614;
+  color: #ffd799;
+  border: 1px solid rgba(255, 215, 153, 0.35);
 }
 
 .art-pill.mystery {
@@ -1184,19 +1196,21 @@ canvas#hub-live-mosaic {
 
 .reveal-stage {
   position: relative;
-  width: 100%;
-  aspect-ratio: 1 / 1;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 14px;
   border-radius: 16px;
   overflow: hidden;
-  background: #eef6ff;
+  background: #18171a;
   border: 1px solid var(--line-strong);
-  margin-bottom: 14px;
 }
 
 .reveal-stage canvas {
-  width: 100%;
-  height: 100%;
   display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: min(296px, 42vh);
 }
 
 .reveal-kicker {

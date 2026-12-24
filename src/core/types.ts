@@ -2,15 +2,37 @@ export type PlayMode = 'classico' | 'zen' | 'rapida-sprint' | 'rapida-60s' | 'ra
 export type HubMode = 'classico' | 'zen' | 'rapida';
 export type HubTab = 'biblioteca' | 'colecoes' | 'diario' | 'trabalhos';
 export type LevelCategory = 'Campo' | 'Água' | 'Jardim';
+export type DifficultyTier =
+  | 'iniciante'
+  | 'aprendiz'
+  | 'intermediario'
+  | 'avancado'
+  | 'profissional'
+  | 'lendario';
 
 export interface LevelDef {
   id: string;
   name: string;
+  tier?: DifficultyTier;
   category?: LevelCategory;
   badge?: string;
+  imageUrl?: string;
+  imageCrop?: readonly [number, number, number, number];
+  palette?: readonly string[];
   trayCols: number;
   trayRows: number;
   art: readonly string[];
+}
+
+export interface InProgressEntry {
+  beadB64: string;
+  lockedB64: string;
+  tray: number[];
+  moves: number;
+  peakTray: number;
+  elapsedSec: number;
+  activeZenColor?: number;
+  updatedAt: number;
 }
 
 export interface SaveStateV8 {
@@ -27,6 +49,8 @@ export interface SaveStateV8 {
   best60s: number;
   /** ISO YYYY-MM-DD dates completed in Daily Challenge */
   dailyHistory: string[];
+  /** Continuous auto-save of in-progress boards keyed by `${mode}:${levelId}` */
+  inProgress?: Record<string, InProgressEntry>;
   audioMuted?: boolean;
   hapticsEnabled?: boolean;
 }
@@ -123,6 +147,8 @@ export interface LayoutMetrics {
   dpr: number;
   gridX: number;
   gridY: number;
+  gridW: number;
+  gridH: number;
   gridSize: number;
   cellSize: number;
   trayX: number;

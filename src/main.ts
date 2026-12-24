@@ -1,7 +1,11 @@
 import './styles/main.css';
 import { AudioFX } from './audio/audioFx';
 import { Bridge } from './bridge/platformBridge';
-import { createDefaultSaveState } from './bridge/saveMigration';
+import {
+  createDefaultSaveState,
+  decodeUint8B64,
+  encodeUint8B64
+} from './bridge/saveMigration';
 import {
   createDerangement,
   getAdjacentCluster,
@@ -15,11 +19,13 @@ import {
   easeOutBack,
   easeOutCubic,
   EMPTY,
+  getLevelPalette,
   isLightHex,
-  KEY_TO_ID
+  resolveCellColorId
 } from './core/palette';
 import type {
   CelebrationWave,
+  DifficultyTier,
   FinaleSequenceState,
   FloatingPopup,
   FlyingBead,
@@ -35,14 +41,25 @@ import type {
   TornadoIntroState
 } from './core/types';
 import {
+  DIFFICULTY_TIERS,
   getCatalogForMode,
   LEVELS,
   QUICK_MICRO_LEVELS,
   QUICK_SPRINT_LEVELS,
   ZEN_LEVELS
 } from './levels/catalogs';
-import { drawArtThumb, makeTileSprite, rrPath } from './ui/sprites';
+import { drawCroppedArtwork, drawMosaicVitreousGlaze, getArtworkImage } from './ui/artworkLoader';
 import { LiveMesaBoard } from './ui/liveMesaBoard';
+import { drawArtThumb, makeTileSprite, rrPath } from './ui/sprites';
+
+const TIER_LABEL_MAP: Record<DifficultyTier, string> = {
+  iniciante: 'Iniciante',
+  aprendiz: 'Aprendiz',
+  intermediario: 'Intermediário',
+  avancado: 'Avançado',
+  profissional: 'Profissional',
+  lendario: 'Lendário'
+};
 
 interface GameRuntimeState {
   mode: PlayMode;
@@ -91,7 +108,7 @@ interface GameRuntimeState {
   intro: TornadoIntroState | null;
   finale: FinaleSequenceState | null;
   zenColors: number[];
-  zenNumByColor: Int8Array;
+  zenNumByColor: Int16Array;
   activeZenColor: number;
   zenPainting: boolean;
   waveOrder: number[];
@@ -130,6 +147,7 @@ export function startMosaicoPuroApp(): void {
   const btnZoomReset = document.getElementById('btn-zoom-reset') as HTMLButtonElement;
   const ovWin = document.getElementById('ov-win')!;
   const winPreviewCanvas = document.getElementById('win-preview-canvas') as HTMLCanvasElement;
+  const winPreviewWrap = winPreviewCanvas.parentElement as HTMLElement | null;
   const winKicker = document.getElementById('win-kicker')!;
   const winHeading = document.getElementById('win-heading')!;
   const winStat1Label = document.getElementById('win-stat1-label')!;
@@ -150,28 +168,34 @@ export function startMosaicoPuroApp(): void {
 
   const ovReveal = document.getElementById('ov-reveal')!;
   const revealCanvas = document.getElementById('reveal-canvas') as HTMLCanvasElement;
+  const revealStageEl = revealCanvas.parentElement as HTMLElement | null;
   const revealKicker = document.getElementById('reveal-kicker')!;
   const revealTitle = document.getElementById('reveal-title')!;
   const revealMeta = document.getElementById('reveal-meta')!;
 
   let saveState: SaveStateV8 = createDefaultSaveState();
+  let activePalette: readonly string[] = COLOR_HEX;
+
+  function colorHex(cid: number): string {
+    return activePalette[cid] || activePalette[0] || '#6ec3ff';
+  }
 
   const game: GameRuntimeState = {
     mode: 'classico',
     hubMode: 'classico',
     activeCatalog: LEVELS,
     levelIdx: 0,
-    rows: 20,
-    cols: 20,
-    total: 400,
-    target: new Uint8Array(400),
-    bead: new Uint8Array(400),
-    locked: new Uint8Array(400),
-    selMask: new Uint8Array(400),
-    reservedMask: new Uint8Array(400),
-    trayCols: 12,
-    trayRows: 4,
-    trayCap: 48,
+    rows: 15,
+    cols: 10,
+    total: 150,
+    target: new Uint8Array(150),
+    bead: new Uint8Array(150),
+    locked: new Uint8Array(150),
+    selMask: new Uint8Array(150),
+    reservedMask: new Uint8Array(150),
+    trayCols: 10,
+    trayRows: 3,
+    trayCap: 30,
     tray: [],
     trayOpen: true,
 
@@ -203,7 +227,7 @@ export function startMosaicoPuroApp(): void {
     intro: null,
     finale: null,
     zenColors: [],
-    zenNumByColor: new Int8Array(16),
+    zenNumByColor: new Int16Array(64),
     activeZenColor: 0,
     zenPainting: false,
     waveOrder: [],
@@ -224,12 +248,14 @@ export function startMosaicoPuroApp(): void {
     dpr: 1,
     gridX: 0,
     gridY: 0,
-    gridSize: 360,
-    cellSize: 18,
+    gridW: 320,
+    gridH: 480,
+    gridSize: 480,
+    cellSize: 22,
     trayX: 12,
     trayY: 490,
     trayW: 336,
-    trayH: 132,
+    trayH: 120,
     slotSize: 22,
     slotGap: 4,
     slotOriginX: 20,
@@ -238,6 +264,9 @@ export function startMosaicoPuroApp(): void {
 
   let backdropCache: HTMLCanvasElement | null = null;
   let bgCache: HTMLCanvasElement | null = null;
+  let hdBoardCache: HTMLCanvasElement | null = null;
+  let hdBoardReady = false;
+  let activeHdImg: HTMLImageElement | null = null;
   let grayBgCache: HTMLCanvasElement | null = null;
   let boardLayerCache: HTMLCanvasElement | null = null;
   let boardDirty = true;
@@ -252,14 +281,80 @@ export function startMosaicoPuroApp(): void {
   let activeQuickSub: PlayMode = 'rapida-sprint';
   let activeQuickArtMode: 'rapida-sprint' | 'rapida-cor' = 'rapida-sprint';
   let activeHubTab: HubTab = 'biblioteca';
-  let activeHubCat = 'Todas';
+  let activeHubTier: 'todos' | DifficultyTier = 'todos';
   let pendingRevealIdx = 0;
   let pendingRevealMode: HubMode = 'classico';
   let pendingRevealDaily = false;
   let revealAnimating = false;
 
+  function getMaxZoom(): number {
+    return Math.max(3.6, Math.min(6.6, 48 / Math.max(4, layout.cellSize)));
+  }
+
   // =========================================================================
-  // STATIC CACHES & HIGH-CONTRAST ZEN RENDERING
+  // IN-PROGRESS AUTO-SAVE (CRITICAL FOR AVANÇADO / PROFISSIONAL / LENDÁRIO)
+  // =========================================================================
+  function getProgressKey(mode: PlayMode, lvl: LevelDef): string {
+    return `${mode}:${lvl.id}`;
+  }
+
+  function persistInProgress(immediate = false): void {
+    if (game.mode !== 'classico' && game.mode !== 'zen') return;
+    if (game.status !== 'playing' || game.flying.length > 0) return;
+    const lvl = game.activeCatalog[game.levelIdx];
+    if (!lvl) return;
+
+    let lockedCnt = 0;
+    for (let i = 0; i < game.total; i++) if (game.locked[i]) lockedCnt++;
+    if (lockedCnt === 0 && game.moves === 0) return;
+    if (lockedCnt >= game.total) return;
+
+    if (!saveState.inProgress) saveState.inProgress = {};
+    // Persist board without transient lifted selection mask
+    const cleanBead = new Uint8Array(game.bead);
+    if (game.selection && game.selection.source === 'grid') {
+      for (let i = 0; i < game.selection.items.length; i++) {
+        cleanBead[game.selection.items[i]] = game.selection.color;
+      }
+    }
+
+    saveState.inProgress[getProgressKey(game.mode, lvl)] = {
+      beadB64: encodeUint8B64(cleanBead),
+      lockedB64: encodeUint8B64(game.locked),
+      tray: game.tray.slice(),
+      moves: game.moves,
+      peakTray: game.peakTray,
+      elapsedSec: game.elapsedSec,
+      activeZenColor: game.activeZenColor,
+      updatedAt: Date.now()
+    };
+    Bridge.saveData(saveState, immediate);
+  }
+
+  function clearInProgress(mode: PlayMode, lvl: LevelDef): void {
+    if (!saveState.inProgress) return;
+    const key = getProgressKey(mode, lvl);
+    if (saveState.inProgress[key]) {
+      delete saveState.inProgress[key];
+      Bridge.saveData(saveState);
+    }
+  }
+
+  function getSavedProgressPct(hubMode: HubMode, lvl: LevelDef): number {
+    if (hubMode === 'rapida' || !saveState.inProgress) return 0;
+    const entry = saveState.inProgress[`${hubMode}:${lvl.id}`];
+    if (!entry) return 0;
+    const total = lvl.art.length * lvl.art[0].length;
+    const locked = decodeUint8B64(entry.lockedB64, total);
+    if (!locked) return 0;
+    let cnt = 0;
+    for (let i = 0; i < total; i++) if (locked[i]) cnt++;
+    if (cnt <= 0 || cnt >= total) return 0;
+    return Math.max(1, Math.min(99, Math.round((cnt / total) * 100)));
+  }
+
+  // =========================================================================
+  // STATIC CACHES & "ESMALTE VIVO" HD MOSAIC RENDERING
   // =========================================================================
   function buildBackdropCache(): void {
     const { dpr, w, h } = layout;
@@ -270,141 +365,168 @@ export function startMosaicoPuroApp(): void {
     bc.scale(dpr, dpr);
 
     const sky = bc.createLinearGradient(0, 0, 0, h);
-    sky.addColorStop(0, '#cce9ff');
-    sky.addColorStop(0.48, '#fff7ed');
-    sky.addColorStop(1, '#ffe9de');
+    sky.addColorStop(0, '#f4efe6');
+    sky.addColorStop(0.5, '#faf8f3');
+    sky.addColorStop(1, '#efe8dc');
     bc.fillStyle = sky;
     bc.fillRect(0, 0, w, h);
 
     const sun = bc.createRadialGradient(
-      w * 0.86,
+      w * 0.85,
       h * 0.12,
       10,
-      w * 0.86,
+      w * 0.85,
       h * 0.12,
-      Math.max(w, h) * 0.52
+      Math.max(w, h) * 0.55
     );
-    sun.addColorStop(0, 'rgba(255, 232, 163, 0.55)');
-    sun.addColorStop(0.55, 'rgba(255, 239, 204, 0.18)');
-    sun.addColorStop(1, 'rgba(255, 245, 230, 0)');
+    sun.addColorStop(0, 'rgba(255, 224, 168, 0.36)');
+    sun.addColorStop(0.6, 'rgba(255, 236, 206, 0.12)');
+    sun.addColorStop(1, 'rgba(250, 248, 243, 0)');
     bc.fillStyle = sun;
     bc.fillRect(0, 0, w, h);
-
-    bc.fillStyle = 'rgba(255, 255, 255, 0.52)';
-    const clouds: Array<[number, number, number]> = [
-      [w * 0.08, h * 0.22, 46],
-      [w * 0.14, h * 0.23, 30],
-      [w * 0.9, h * 0.62, 50],
-      [w * 0.84, h * 0.64, 34],
-      [w * 0.1, h * 0.78, 38]
-    ];
-    for (let i = 0; i < clouds.length; i++) {
-      const [cx, cy, cr] = clouds[i];
-      bc.beginPath();
-      bc.arc(cx, cy, cr, 0, Math.PI * 2);
-      bc.fill();
-    }
   }
 
   function rebuildStaticCaches(): void {
     const dpr = layout.dpr;
     const cs = layout.cellSize;
-    const spriteScale = Math.min(3.2, dpr * 1.6);
+    const gw = layout.gridW;
+    const gh = layout.gridH;
+    const pxW = Math.max(1, Math.round(gw * dpr));
+    const pxH = Math.max(1, Math.round(gh * dpr));
+    const spriteScale = Math.min(3.0, dpr * 1.5);
+    const lvl = game.activeCatalog[game.levelIdx];
+
     buildBackdropCache();
 
     bgCache = document.createElement('canvas');
-    bgCache.width = Math.round(layout.gridSize * dpr);
-    bgCache.height = Math.round(layout.gridSize * dpr);
+    bgCache.width = pxW;
+    bgCache.height = pxH;
     const bc = bgCache.getContext('2d', { alpha: false })!;
     bc.scale(dpr, dpr);
 
     for (let r = 0; r < game.rows; r++) {
       for (let c = 0; c < game.cols; c++) {
-        bc.fillStyle = COLOR_HEX[game.target[r * game.cols + c]];
+        bc.fillStyle = colorHex(game.target[r * game.cols + c]);
         bc.fillRect(c * cs, r * cs, cs + 0.35, cs + 0.35);
       }
     }
+
+    const targetLvlId = lvl?.id;
+    activeHdImg = getArtworkImage(lvl?.imageUrl, () => {
+      const curLvl = game.activeCatalog[game.levelIdx];
+      if (!hubOpen && curLvl && curLvl.id === targetLvlId) {
+        rebuildStaticCaches();
+        render();
+      }
+    });
+
+    // Subtle fresco underpainting (22% artwork over 78% target stone color) so the painting's composition breathes beneath the board while keeping target color 100% unmistakable!
+    if (activeHdImg && lvl) {
+      bc.save();
+      bc.globalAlpha = 0.22;
+      drawCroppedArtwork(bc, activeHdImg, lvl.imageCrop, 0, 0, gw, gh, 'fill');
+      bc.restore();
+    }
+
     bc.beginPath();
-    bc.strokeStyle = 'rgba(255, 255, 255, 0.42)';
-    bc.lineWidth = 0.7;
+    bc.strokeStyle = 'rgba(255, 255, 255, 0.34)';
+    bc.lineWidth = cs >= 14 ? 0.7 : 0.45;
     for (let i = 1; i < game.cols; i++) {
       bc.moveTo(i * cs, 0);
-      bc.lineTo(i * cs, layout.gridSize);
+      bc.lineTo(i * cs, gh);
     }
     for (let i = 1; i < game.rows; i++) {
       bc.moveTo(0, i * cs);
-      bc.lineTo(layout.gridSize, i * cs);
+      bc.lineTo(gw, i * cs);
     }
     bc.stroke();
 
-    // Zen P&B cache with elevated contrast for 360px mobile screens!
+    // Build "Esmalte Vivo" High-Definition Vitreous Mosaic Cache for locked tiles & Tornado intro!
+    hdBoardCache = document.createElement('canvas');
+    hdBoardCache.width = pxW;
+    hdBoardCache.height = pxH;
+    const hc = hdBoardCache.getContext('2d', { alpha: false })!;
+    hc.scale(dpr, dpr);
+
+    if (activeHdImg && lvl) {
+      hdBoardReady = true;
+      drawCroppedArtwork(hc, activeHdImg, lvl.imageCrop, 0, 0, gw, gh, 'fill');
+      drawMosaicVitreousGlaze(hc, 0, 0, gw, gh, game.cols, game.rows, 1.05);
+    } else {
+      hdBoardReady = false;
+    }
+
+    // Zen P&B Architectural Blueprint Cache
     grayBgCache = document.createElement('canvas');
-    grayBgCache.width = bgCache.width;
-    grayBgCache.height = bgCache.height;
+    grayBgCache.width = pxW;
+    grayBgCache.height = pxH;
     const gc = grayBgCache.getContext('2d', { alpha: false })!;
     gc.scale(dpr, dpr);
     for (let r = 0; r < game.rows; r++) {
       for (let c = 0; c < game.cols; c++) {
         const cid = game.target[r * game.cols + c];
-        const hex = COLOR_HEX[cid];
-        const n = parseInt(hex.slice(1), 16);
+        const hex = colorHex(cid);
+        const n = parseInt(hex.slice(1), 16) || 0;
         const lum = 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
-        const gVal = Math.round(212 + (lum / 255) * 34);
-        gc.fillStyle = `rgb(${gVal},${gVal + 1},${gVal + 4})`;
+        const gVal = Math.round(204 + (lum / 255) * 42);
+        gc.fillStyle = `rgb(${gVal},${gVal + 1},${gVal + 3})`;
         gc.fillRect(c * cs, r * cs, cs + 0.35, cs + 0.35);
       }
     }
     gc.beginPath();
-    gc.strokeStyle = 'rgba(92, 100, 128, 0.28)';
-    gc.lineWidth = 0.75;
+    gc.strokeStyle = 'rgba(72, 78, 98, 0.24)';
+    gc.lineWidth = cs >= 14 ? 0.75 : 0.45;
     for (let i = 1; i < game.cols; i++) {
       gc.moveTo(i * cs, 0);
-      gc.lineTo(i * cs, layout.gridSize);
+      gc.lineTo(i * cs, gh);
     }
     for (let i = 1; i < game.rows; i++) {
       gc.moveTo(0, i * cs);
-      gc.lineTo(layout.gridSize, i * cs);
+      gc.lineTo(gw, i * cs);
     }
     gc.stroke();
 
-    // Clearer, crisper numbers on small 360px viewports (9.5px minimum + soft white halo)
-    const fSz = Math.max(9.5, Math.min(16, cs * 0.54));
-    gc.font = `800 ${fSz.toFixed(1)}px system-ui, -apple-system, sans-serif`;
-    gc.textAlign = 'center';
-    gc.textBaseline = 'middle';
-    gc.lineWidth = 1.8;
-    gc.strokeStyle = 'rgba(255, 255, 255, 0.72)';
-    gc.fillStyle = 'rgba(38, 45, 74, 0.88)';
-    for (let r = 0; r < game.rows; r++) {
-      for (let c = 0; c < game.cols; c++) {
-        const cid = game.target[r * game.cols + c];
-        const num = game.zenNumByColor[cid];
-        if (num > 0) {
-          const tx = (c + 0.5) * cs;
-          const ty = (r + 0.53) * cs;
-          gc.strokeText(String(num), tx, ty);
-          gc.fillText(String(num), tx, ty);
+    // Only bake static numbers at 1x when cellSize >= 13px; dense grids draw razor-sharp dynamic vector numbers on zoom!
+    if (cs >= 13) {
+      const fSz = Math.max(9.5, Math.min(15.5, cs * 0.52));
+      gc.font = `800 ${fSz.toFixed(1)}px system-ui, -apple-system, sans-serif`;
+      gc.textAlign = 'center';
+      gc.textBaseline = 'middle';
+      gc.lineWidth = 1.7;
+      gc.strokeStyle = 'rgba(255, 255, 255, 0.74)';
+      gc.fillStyle = 'rgba(34, 40, 64, 0.88)';
+      for (let r = 0; r < game.rows; r++) {
+        for (let c = 0; c < game.cols; c++) {
+          const cid = game.target[r * game.cols + c];
+          const num = game.zenNumByColor[cid];
+          if (num > 0) {
+            const tx = (c + 0.5) * cs;
+            const ty = (r + 0.53) * cs;
+            gc.strokeText(String(num), tx, ty);
+            gc.fillText(String(num), tx, ty);
+          }
         }
       }
     }
 
     boardLayerCache = document.createElement('canvas');
-    boardLayerCache.width = bgCache.width;
-    boardLayerCache.height = bgCache.height;
+    boardLayerCache.width = pxW;
+    boardLayerCache.height = pxH;
 
     trayLayerCache = document.createElement('canvas');
-    trayLayerCache.width = Math.round(layout.trayW * dpr);
-    trayLayerCache.height = Math.round(layout.trayH * dpr);
+    trayLayerCache.width = Math.max(1, Math.round(layout.trayW * dpr));
+    trayLayerCache.height = Math.max(1, Math.round(layout.trayH * dpr));
 
-    wrongSprites = new Array(COLOR_HEX.length);
-    lockedSprites = new Array(COLOR_HEX.length);
-    traySprites = new Array(COLOR_HEX.length);
-    const wPx = Math.round(cs * 0.86 * spriteScale);
-    const lPx = Math.round(cs * 0.96 * spriteScale);
-    const tPx = Math.round(layout.slotSize * 0.88 * dpr);
+    const palLen = activePalette.length;
+    wrongSprites = new Array(palLen);
+    lockedSprites = new Array(palLen);
+    traySprites = new Array(palLen);
+    const wPx = Math.max(12, Math.round(cs * 0.88 * spriteScale));
+    const lPx = Math.max(12, Math.round(cs * 0.96 * spriteScale));
+    const tPx = Math.max(12, Math.round(layout.slotSize * 0.88 * dpr));
 
-    for (let i = 0; i < COLOR_HEX.length; i++) {
-      const hex = COLOR_HEX[i];
+    for (let i = 0; i < palLen; i++) {
+      const hex = colorHex(i);
       wrongSprites[i] = makeTileSprite(hex, wPx, 'wrong');
       lockedSprites[i] = makeTileSprite(hex, lPx, 'locked');
       traySprites[i] = makeTileSprite(hex, tPx, 'tray');
@@ -413,28 +535,56 @@ export function startMosaicoPuroApp(): void {
     trayDirty = true;
   }
 
+  function drawLockedCellTile(
+    g: CanvasRenderingContext2D,
+    c: number,
+    r: number,
+    bCode: number,
+    cs: number,
+    dpr: number,
+    lOff: number,
+    lSz: number
+  ): void {
+    const x = c * cs;
+    const y = r * cs;
+    if (hdBoardReady && hdBoardCache) {
+      const sx = Math.round(x * dpr);
+      const sy = Math.round(y * dpr);
+      const sw = Math.max(1, Math.round((c + 1) * cs * dpr) - sx);
+      const sh = Math.max(1, Math.round((r + 1) * cs * dpr) - sy);
+      g.drawImage(hdBoardCache, sx, sy, sw, sh, x, y, cs, cs);
+    } else {
+      const spr = lockedSprites[bCode] || lockedSprites[0];
+      if (spr) g.drawImage(spr, x + lOff, y + lOff, lSz, lSz);
+    }
+  }
+
   function refreshBoardLayer(): void {
     if (!boardLayerCache || !bgCache || !grayBgCache) return;
     boardDirty = false;
     const dpr = layout.dpr;
     const cs = layout.cellSize;
+    const gw = layout.gridW;
+    const gh = layout.gridH;
     const g = boardLayerCache.getContext('2d', { alpha: false })!;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const wSz = cs * 0.86;
-    const wOff = cs * 0.07;
+    const wSz = cs * 0.88;
+    const wOff = cs * 0.06;
     const lSz = cs * 0.96;
     const lOff = cs * 0.02;
-    const ins = cs * 0.2;
+    const ins = cs * 0.18;
 
     if (game.mode === 'zen') {
-      g.drawImage(grayBgCache, 0, 0, layout.gridSize, layout.gridSize);
+      g.drawImage(grayBgCache, 0, 0, gw, gh);
       const act = game.activeZenColor;
       const actNum = game.zenNumByColor[act];
-      const fSz = Math.max(9.5, Math.min(16, cs * 0.56));
-      g.font = `900 ${fSz.toFixed(1)}px system-ui, -apple-system, sans-serif`;
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
+      const fSz = Math.max(9.5, Math.min(15.5, cs * 0.54));
+      if (cs >= 13) {
+        g.font = `900 ${fSz.toFixed(1)}px system-ui, -apple-system, sans-serif`;
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+      }
 
       for (let i = 0; i < game.total; i++) {
         const r = (i / game.cols) | 0;
@@ -442,14 +592,14 @@ export function startMosaicoPuroApp(): void {
         const x = c * cs;
         const y = r * cs;
         if (game.locked[i]) {
-          g.drawImage(lockedSprites[game.bead[i]], x + lOff, y + lOff, lSz, lSz);
+          drawLockedCellTile(g, c, r, game.bead[i], cs, dpr, lOff, lSz);
         } else if (game.target[i] === act) {
-          g.fillStyle = 'rgba(72, 149, 239, 0.22)';
-          g.fillRect(x + 0.7, y + 0.7, cs - 1.4, cs - 1.4);
-          g.strokeStyle = 'rgba(56, 132, 232, 0.72)';
-          g.lineWidth = 1.25;
-          g.strokeRect(x + 1.1, y + 1.1, cs - 2.2, cs - 2.2);
-          if (actNum > 0) {
+          g.fillStyle = 'rgba(59, 130, 214, 0.28)';
+          g.fillRect(x + 0.5, y + 0.5, cs - 1, cs - 1);
+          g.strokeStyle = 'rgba(37, 99, 235, 0.78)';
+          g.lineWidth = cs >= 14 ? 1.25 : 0.85;
+          g.strokeRect(x + 0.8, y + 0.8, Math.max(1, cs - 1.6), Math.max(1, cs - 1.6));
+          if (cs >= 13 && actNum > 0) {
             g.fillStyle = '#1e3a8a';
             g.fillText(String(actNum), (c + 0.5) * cs, (r + 0.53) * cs);
           }
@@ -458,7 +608,7 @@ export function startMosaicoPuroApp(): void {
       return;
     }
 
-    g.drawImage(bgCache, 0, 0, layout.gridSize, layout.gridSize);
+    g.drawImage(bgCache, 0, 0, gw, gh);
 
     for (let i = 0; i < game.total; i++) {
       if (game.selMask[i]) continue;
@@ -469,13 +619,18 @@ export function startMosaicoPuroApp(): void {
       const y = r * cs;
 
       if (bCode === EMPTY) {
-        g.fillStyle = 'rgba(66, 62, 108, 0.12)';
-        rrPath(g, x + ins, y + ins, cs - ins * 2, cs - ins * 2, Math.max(2.5, cs * 0.16));
-        g.fill();
+        g.fillStyle = 'rgba(20, 18, 28, 0.16)';
+        if (cs >= 13) {
+          rrPath(g, x + ins, y + ins, cs - ins * 2, cs - ins * 2, Math.max(2, cs * 0.16));
+          g.fill();
+        } else {
+          g.fillRect(x + ins, y + ins, cs - ins * 2, cs - ins * 2);
+        }
       } else if (game.locked[i]) {
-        g.drawImage(lockedSprites[bCode], x + lOff, y + lOff, lSz, lSz);
+        drawLockedCellTile(g, c, r, bCode, cs, dpr, lOff, lSz);
       } else {
-        g.drawImage(wrongSprites[bCode], x + wOff, y + wOff, wSz, wSz);
+        const spr = wrongSprites[bCode] || wrongSprites[0];
+        if (spr) g.drawImage(spr, x + wOff, y + wOff, wSz, wSz);
         if (
           game.mode === 'rapida-cor' &&
           game.waveOrder.length > 0 &&
@@ -483,7 +638,7 @@ export function startMosaicoPuroApp(): void {
         ) {
           g.strokeStyle = 'rgba(255, 255, 255, 0.94)';
           g.lineWidth = 1.65;
-          rrPath(g, x + wOff, y + wOff, wSz, wSz, Math.max(2.5, wSz * 0.24));
+          rrPath(g, x + wOff, y + wOff, wSz, wSz, Math.max(2.2, wSz * 0.24));
           g.stroke();
         }
       }
@@ -499,15 +654,15 @@ export function startMosaicoPuroApp(): void {
     g.clearRect(0, 0, layout.trayW, layout.trayH);
 
     const tbg = g.createLinearGradient(0, 0, 0, layout.trayH);
-    tbg.addColorStop(0, 'rgba(255, 254, 251, 0.92)');
-    tbg.addColorStop(1, 'rgba(255, 246, 239, 0.90)');
+    tbg.addColorStop(0, 'rgba(250, 248, 243, 0.96)');
+    tbg.addColorStop(1, 'rgba(242, 238, 230, 0.95)');
     g.fillStyle = tbg;
     rrPath(g, 0, 0, layout.trayW, layout.trayH, 20);
     g.fill();
 
     const ss = layout.slotSize;
     const sg = layout.slotGap;
-    const sr = Math.max(3.5, Math.min(8, ss * 0.28));
+    const sr = Math.max(2.5, Math.min(7, ss * 0.26));
     const ox = layout.slotOriginX - layout.trayX;
     const oy = layout.slotOriginY - layout.trayY;
     const tSz = ss * 0.88;
@@ -520,17 +675,18 @@ export function startMosaicoPuroApp(): void {
       const sx = ox + c * (ss + sg);
       const sy = oy + r * (ss + sg);
 
-      g.fillStyle = 'rgba(227, 221, 240, 0.72)';
-      rrPath(g, sx, sy, ss, ss, sr);
-      g.fill();
-      g.strokeStyle = 'rgba(255, 255, 255, 0.52)';
-      g.lineWidth = 0.8;
-      rrPath(g, sx + 0.4, sy + 0.4, ss - 0.8, ss - 0.8, sr);
-      g.stroke();
+      g.fillStyle = 'rgba(30, 29, 27, 0.07)';
+      if (ss >= 14) {
+        rrPath(g, sx, sy, ss, ss, sr);
+        g.fill();
+      } else {
+        g.fillRect(sx, sy, ss, ss);
+      }
 
       if (i < game.tray.length) {
         if (selTray && game.tray[i] === selTray.color) continue;
-        g.drawImage(traySprites[game.tray[i]], sx + tOff, sy + tOff, tSz, tSz);
+        const spr = traySprites[game.tray[i]] || traySprites[0];
+        if (spr) g.drawImage(spr, sx + tOff, sy + tOff, tSz, tSz);
       }
     }
   }
@@ -539,16 +695,19 @@ export function startMosaicoPuroApp(): void {
   // CAMERA & COORDINATES
   // =========================================================================
   function clampCamera(): void {
-    game.zoom = Math.max(0.95, Math.min(3.5, game.zoom));
+    const maxZ = getMaxZoom();
+    game.zoom = Math.max(0.95, Math.min(maxZ, game.zoom));
     if (Math.abs(game.zoom - 1) < 0.02) {
       game.zoom = 1;
       game.panX = 0;
       game.panY = 0;
     } else {
-      const pad = layout.gridSize * 0.45;
-      const scaled = layout.gridSize * game.zoom;
-      game.panX = Math.max(-scaled + pad, Math.min(layout.w - layout.gridX - pad, game.panX));
-      game.panY = Math.max(-scaled + pad, Math.min(layout.h - layout.gridY - pad, game.panY));
+      const padX = Math.min(180, layout.gridW * 0.45);
+      const padY = Math.min(220, layout.gridH * 0.45);
+      const scaledW = layout.gridW * game.zoom;
+      const scaledH = layout.gridH * game.zoom;
+      game.panX = Math.max(-scaledW + padX, Math.min(layout.w - layout.gridX - padX, game.panX));
+      game.panY = Math.max(-scaledH + padY, Math.min(layout.h - layout.gridY - padY, game.panY));
     }
     if (Math.abs(game.zoom - 1) > 0.02) {
       btnZoomReset.classList.add('active');
@@ -560,7 +719,7 @@ export function startMosaicoPuroApp(): void {
 
   function zoomAtScreenPoint(newZoom: number, sx: number, sy: number): void {
     const oldZoom = game.zoom;
-    const clamped = Math.max(0.95, Math.min(3.5, newZoom));
+    const clamped = Math.max(0.95, Math.min(getMaxZoom(), newZoom));
     if (Math.abs(clamped - oldZoom) < 0.001) return;
 
     const worldX = (sx - layout.gridX - game.panX) / oldZoom;
@@ -684,18 +843,18 @@ export function startMosaicoPuroApp(): void {
         x: cx,
         y: cy,
         r: layout.cellSize * 0.6,
-        maxR: Math.min(110, layout.cellSize * 3.8),
+        maxR: Math.min(110, Math.max(36, layout.cellSize * 3.8)),
         color: '#ffd046',
         t: 0,
         dur: 0.56,
         lw: 3.2
       });
       game.boardPulse = Math.max(game.boardPulse, 0.24);
-      spawnSparks(cx, cy, COLOR_HEX[color], Math.min(20, 7 + zone.cells.length), true);
+      spawnSparks(cx, cy, colorHex(color), Math.min(20, 7 + zone.cells.length), true);
       game.popups.push({
         x: cx,
         y: cy - 8,
-        text: '✦ Zona completa!',
+        text: '✦ Região revelada!',
         color: '#c47b0c',
         life: 1.08,
         maxLife: 1.08
@@ -734,6 +893,8 @@ export function startMosaicoPuroApp(): void {
           isFullColor: true
         });
         const pt = cellCenterScreen(dstIdx);
+        const midX = layout.gridX + layout.gridW * 0.5;
+        const midY = layout.gridY + layout.gridH * 0.45;
         game.rings.push({
           x: pt.x,
           y: pt.y,
@@ -745,8 +906,8 @@ export function startMosaicoPuroApp(): void {
           lw: 4
         });
         game.rings.push({
-          x: layout.gridX + layout.gridSize * 0.5,
-          y: layout.gridY + layout.gridSize * 0.45,
+          x: midX,
+          y: midY,
           r: 16,
           maxR: layout.gridSize * 0.42,
           color: '#ffd046',
@@ -755,17 +916,11 @@ export function startMosaicoPuroApp(): void {
           lw: 3
         });
         game.boardPulse = Math.max(game.boardPulse, 0.42);
-        spawnSparks(pt.x, pt.y, COLOR_HEX[color], 24, true);
-        spawnSparks(
-          layout.gridX + layout.gridSize * 0.5,
-          layout.gridY + layout.gridSize * 0.35,
-          COLOR_HEX[color],
-          18,
-          true
-        );
+        spawnSparks(pt.x, pt.y, colorHex(color), 24, true);
+        spawnSparks(midX, layout.gridY + layout.gridH * 0.35, colorHex(color), 18, true);
         game.popups.push({
-          x: layout.gridX + layout.gridSize * 0.5,
-          y: layout.gridY + layout.gridSize * 0.24,
+          x: midX,
+          y: layout.gridY + layout.gridH * 0.24,
           text: '★ Cor Completa!',
           color: '#1b8a5a',
           life: 1.4,
@@ -777,14 +932,6 @@ export function startMosaicoPuroApp(): void {
     }
   }
 
-  /**
-   * Launches the signature "Boom de Dopamina" 100% Victory Sequence:
-   * - Resets zoom smoothly to 1x so the entire finished mosaic shines fullscreen
-   * - Hides floating tray to unveil the full canvas
-   * - Sweeps a radial golden-pearl shimmer wave from center across all tiles
-   * - Bursts layered festive diamond sparks + concentric halo rings + harmonic symphony
-   * - Opens the Win Showcase Card with a high-DPI gem preview after 1.18s
-   */
   function launchGrandFinaleSequence(): void {
     game.status = 'finale';
     game.selection = null;
@@ -793,11 +940,13 @@ export function startMosaicoPuroApp(): void {
     game.panY = 0;
     game.trayOpen = false;
     trayAnchor.style.height = '0px';
+    computeLayout();
     clampCamera();
+    rebuildStaticCaches();
 
     AudioFX.playGrandWin();
     Bridge.hapticTap('finale');
-    uiHint.textContent = '✦ Mosaico 100% Restaurado! ✦';
+    uiHint.textContent = '✦ Obra 100% Restaurada! ✦';
 
     const midR = (game.rows - 1) * 0.5;
     const midC = (game.cols - 1) * 0.5;
@@ -816,13 +965,13 @@ export function startMosaicoPuroApp(): void {
       delays,
       color: 0,
       t: 0,
-      dur: 0.78,
+      dur: 0.82,
       isFullColor: true,
       isGrandFinale: true
     });
 
-    const cx = layout.gridX + layout.gridSize * 0.5;
-    const cy = layout.gridY + layout.gridSize * 0.5;
+    const cx = layout.gridX + layout.gridW * 0.5;
+    const cy = layout.gridY + layout.gridH * 0.5;
     game.boardPulse = 0.68;
 
     game.rings.push({
@@ -849,7 +998,7 @@ export function startMosaicoPuroApp(): void {
     spawnSparks(cx, cy, '#ffd046', 44, true);
     game.popups.push({
       x: cx,
-      y: layout.gridY + layout.gridSize * 0.22,
+      y: layout.gridY + layout.gridH * 0.22,
       text: '✦ OBRA COMPLETA! ✦',
       color: '#b66b0c',
       life: 1.35,
@@ -858,7 +1007,7 @@ export function startMosaicoPuroApp(): void {
 
     game.finale = {
       t: 0,
-      dur: 1.18,
+      dur: 1.24,
       chordStage: 0,
       modalShown: false
     };
@@ -868,13 +1017,18 @@ export function startMosaicoPuroApp(): void {
   function presentWinModal(): void {
     game.status = 'win';
     const lvl = game.activeCatalog[game.levelIdx];
-    drawArtThumb(winPreviewCanvas, lvl, 280, true);
+    if (winPreviewWrap) {
+      winPreviewWrap.style.removeProperty('aspect-ratio');
+    }
+    drawArtThumb(winPreviewCanvas, lvl, 280, true, 'contain');
+
+    const tierLabel = lvl.tier ? TIER_LABEL_MAP[lvl.tier] : '';
 
     if (game.mode === 'rapida-sprint' || game.mode === 'rapida-cor') {
       const secs = Math.max(1, Math.round(game.elapsedSec));
-      const medal = secs <= 35 ? '🥇 Ouro' : secs <= 55 ? '🥈 Prata' : '🥉 Bronze';
+      const medal = secs <= 35 ? 'Ouro' : secs <= 55 ? 'Prata' : 'Bronze';
       const rKey = `${game.mode}:${game.levelIdx}`;
-      winKicker.textContent = game.mode === 'rapida-cor' ? '🌊 Relâmpago Concluído' : '⚡ Sprint Concluído';
+      winKicker.textContent = game.mode === 'rapida-cor' ? 'Relâmpago Concluído' : 'Sprint Concluído';
       winHeading.textContent = lvl.name;
       winStat1Label.textContent = 'Tempo';
       winStat2Label.textContent = 'Medalha';
@@ -886,24 +1040,28 @@ export function startMosaicoPuroApp(): void {
       document.getElementById('btn-next-level')!.textContent =
         game.mode === 'rapida-cor' ? 'Próximo Relâmpago' : 'Próximo Sprint';
     } else if (game.mode === 'zen') {
-      winKicker.textContent = game.isDailySession ? '🌿 Pintura Zen do Dia' : '🌿 Harmonia Zen';
+      winKicker.textContent = game.isDailySession
+        ? 'Pintura Zen do Dia'
+        : `Harmonia Zen${tierLabel ? ' • ' + tierLabel : ''}`;
       winHeading.textContent = lvl.name;
       winStat1Label.textContent = 'Pedrinhas';
       winStat2Label.textContent = 'Estado';
       document.getElementById('win-moves')!.textContent = String(game.total);
       document.getElementById('win-peak')!.textContent = '100% Zen';
-      document.getElementById('win-subtitle')!.textContent = 'Pintada com serenidade e perfeição.';
-      document.getElementById('btn-next-level')!.textContent = 'Próxima Arte Zen';
+      document.getElementById('win-subtitle')!.textContent = 'Obra restaurada com serenidade e nitidez total.';
+      document.getElementById('btn-next-level')!.textContent = 'Próxima Obra Zen';
     } else {
-      winKicker.textContent = game.isDailySession ? '☀️ Destaque Diário Concluído' : '✦ Paisagem Restaurada';
+      winKicker.textContent = game.isDailySession
+        ? 'Destaque Diário Concluído'
+        : `Obra Restaurada${tierLabel ? ' • ' + tierLabel : ''}`;
       winHeading.textContent = lvl.name;
       winStat1Label.textContent = 'Jogadas';
       winStat2Label.textContent = 'Pico Bandeja';
       document.getElementById('win-moves')!.textContent = String(game.moves);
       document.getElementById('win-peak')!.textContent = `${game.peakTray}/${game.trayCap}`;
-      document.getElementById('win-subtitle')!.textContent = 'Todas as pastilhas encaixadas com perfeição.';
+      document.getElementById('win-subtitle')!.textContent = 'Todas as pastilhas revelaram a pintura original.';
       document.getElementById('btn-next-level')!.textContent =
-        game.levelIdx < game.activeCatalog.length - 1 ? 'Próxima Paisagem' : 'Voltar ao Nível 1';
+        game.levelIdx < game.activeCatalog.length - 1 ? 'Próxima Obra' : 'Voltar à Obra 1';
     }
 
     ovWin.classList.add('visible');
@@ -926,16 +1084,16 @@ export function startMosaicoPuroApp(): void {
       }
       if (!intro.flingHint && intro.t >= 1.48) {
         intro.flingHint = true;
-        uiHint.textContent = 'As pedrinhas voaram por todo lado!';
+        uiHint.textContent = 'As pedrinhas cristalizaram em manchas de cor!';
         game.boardPulse = Math.max(game.boardPulse, 0.22);
       }
       if (intro.t >= 0.75 && intro.t <= 2.15 && Math.random() < 0.68) {
         const intensity = Math.min(1, (intro.t - 0.72) / 1.15);
         const ang = Math.random() * Math.PI * 2;
         const rad = layout.gridSize * (0.04 + intensity * 0.26) * Math.random();
-        const sx = layout.gridX + game.panX + (layout.gridSize * 0.5 + Math.cos(ang) * rad) * game.zoom;
+        const sx = layout.gridX + game.panX + (layout.gridW * 0.5 + Math.cos(ang) * rad) * game.zoom;
         const sy =
-          layout.gridY + game.panY + (layout.gridSize * 0.5 + Math.sin(ang) * rad * 0.75) * game.zoom;
+          layout.gridY + game.panY + (layout.gridH * 0.5 + Math.sin(ang) * rad * 0.75) * game.zoom;
         spawnSparks(sx, sy, '#ffffff', 1, true);
       }
       if (intro.t >= intro.dur) {
@@ -958,10 +1116,11 @@ export function startMosaicoPuroApp(): void {
         game.finale.chordStage = 1;
         const gx = layout.gridX;
         const gy = layout.gridY;
-        const gs = layout.gridSize;
-        spawnSparks(gx + gs * 0.22, gy + gs * 0.28, '#6ec3ff', 22, true);
-        spawnSparks(gx + gs * 0.78, gy + gs * 0.28, '#ff9ebb', 22, true);
-        spawnSparks(gx + gs * 0.5, gy + gs * 0.72, '#47cf95', 22, true);
+        const gw = layout.gridW;
+        const gh = layout.gridH;
+        spawnSparks(gx + gw * 0.22, gy + gh * 0.28, '#6ec3ff', 22, true);
+        spawnSparks(gx + gw * 0.78, gy + gh * 0.28, '#ff9ebb', 22, true);
+        spawnSparks(gx + gw * 0.5, gy + gh * 0.72, '#47cf95', 22, true);
       }
       if (!game.finale.modalShown && game.finale.t >= game.finale.dur) {
         game.finale.modalShown = true;
@@ -979,6 +1138,8 @@ export function startMosaicoPuroApp(): void {
         game.elapsedSec += dt;
         updateTimerUI();
       }
+    } else if (!hubOpen && game.status === 'playing') {
+      game.elapsedSec += dt;
     }
 
     if (game.trayShake > 0) game.trayShake = Math.max(0, game.trayShake - dt);
@@ -1002,10 +1163,11 @@ export function startMosaicoPuroApp(): void {
       b.t += dt;
       if (b.t >= b.dur) {
         game.bounces.delete(k);
-        if (k < 10000) boardDirty = true;
+        if (k < 100000) boardDirty = true;
         else trayDirty = true;
       }
     }
+    let landedAny = false;
     for (let i = game.flying.length - 1; i >= 0; i--) {
       const fl = game.flying[i];
       if (fl.delay > 0) {
@@ -1014,6 +1176,7 @@ export function startMosaicoPuroApp(): void {
       }
       fl.t += dt;
       if (fl.t >= fl.dur) {
+        landedAny = true;
         if (fl.dstType === 0) {
           game.bead[fl.dstIdx] = fl.color;
           game.locked[fl.dstIdx] = 1;
@@ -1030,21 +1193,21 @@ export function startMosaicoPuroApp(): void {
               x: pt.x,
               y: pt.y,
               r: layout.cellSize * 0.28,
-              maxR: layout.cellSize * (game.combo >= 6 ? 1.9 : 1.45),
-              color: game.combo >= 6 ? '#ffd046' : COLOR_HEX[fl.color],
+              maxR: Math.max(12, layout.cellSize * (game.combo >= 6 ? 1.9 : 1.45)),
+              color: game.combo >= 6 ? '#ffd046' : colorHex(fl.color),
               t: 0,
               dur: 0.34,
               lw: game.combo >= 6 ? 2.4 : 1.8
             });
           }
-          spawnSparks(pt.x, pt.y, COLOR_HEX[fl.color], game.combo >= 5 ? 7 : 5, game.combo >= 8);
+          spawnSparks(pt.x, pt.y, colorHex(fl.color), game.combo >= 5 ? 7 : 5, game.combo >= 8);
           checkZoneAndColorCompletion(fl.dstIdx, fl.color);
           if (game.mode === 'rapida-cor') checkWaveAdvance();
         } else {
           game.tray.push(fl.color);
           game.tray.sort((a, b) => a - b);
           if (game.tray.length > game.peakTray) game.peakTray = game.tray.length;
-          game.bounces.set(10000 + Math.min(game.tray.length - 1, game.trayCap - 1), {
+          game.bounces.set(100000 + Math.min(game.tray.length - 1, game.trayCap - 1), {
             t: 0,
             dur: 0.2
           });
@@ -1055,6 +1218,9 @@ export function startMosaicoPuroApp(): void {
         updateHUD();
         checkWin();
       }
+    }
+    if (landedAny && game.flying.length === 0 && game.status === 'playing') {
+      persistInProgress();
     }
     for (let i = game.particles.length - 1; i >= 0; i--) {
       const p = game.particles[i];
@@ -1176,7 +1342,7 @@ export function startMosaicoPuroApp(): void {
       }
       const isDone = tot > 0 && done >= tot;
       const pct = tot > 0 ? Math.round((done / tot) * 100) : 100;
-      const hex = COLOR_HEX[cid];
+      const hex = colorHex(cid);
 
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -1189,7 +1355,7 @@ export function startMosaicoPuroApp(): void {
       const inner = document.createElement('span');
       inner.className = 'zen-chip-inner';
       inner.style.background = hex;
-      inner.style.color = isLightHex(hex) ? '#2c2f48' : '#ffffff';
+      inner.style.color = isLightHex(hex) ? '#1e1d1b' : '#ffffff';
       inner.textContent = isDone ? '✓' : String(i + 1);
       btn.appendChild(inner);
 
@@ -1230,14 +1396,14 @@ export function startMosaicoPuroApp(): void {
         x: pt.x,
         y: pt.y,
         r: layout.cellSize * 0.26,
-        maxR: layout.cellSize * 1.4,
-        color: COLOR_HEX[act],
+        maxR: Math.max(12, layout.cellSize * 1.4),
+        color: colorHex(act),
         t: 0,
         dur: 0.3,
         lw: 1.9
       });
     }
-    spawnSparks(pt.x, pt.y, COLOR_HEX[act], 4, false);
+    spawnSparks(pt.x, pt.y, colorHex(act), 4, false);
     checkZoneAndColorCompletion(cellIdx, act);
 
     let rem = 0;
@@ -1254,6 +1420,7 @@ export function startMosaicoPuroApp(): void {
     }
     renderZenBar();
     updateHUD();
+    persistInProgress();
     checkWin();
     requestRender();
     return true;
@@ -1268,7 +1435,7 @@ export function startMosaicoPuroApp(): void {
     const cid = game.waveOrder[game.waveStep];
     let rem = 0;
     for (let i = 0; i < game.total; i++) if (game.target[i] === cid && !game.locked[i]) rem++;
-    waveSwatch.style.background = COLOR_HEX[cid];
+    waveSwatch.style.background = colorHex(cid);
     waveLabel.textContent = `Onda ${game.waveStep + 1}/${game.waveOrder.length} • Faltam ${rem}`;
   }
 
@@ -1351,12 +1518,12 @@ export function startMosaicoPuroApp(): void {
     }
     if (advanced) {
       boardDirty = true;
-      const cx = layout.gridX + layout.gridSize * 0.5;
-      const cy = layout.gridY + layout.gridSize * 0.28;
+      const cx = layout.gridX + layout.gridW * 0.5;
+      const cy = layout.gridY + layout.gridH * 0.28;
       game.popups.push({
         x: cx,
         y: cy,
-        text: `⚡ Onda ${game.waveStep + 1}!`,
+        text: `Onda ${game.waveStep + 1}!`,
         color: '#d97706',
         life: 0.95,
         maxLife: 0.95
@@ -1378,8 +1545,9 @@ export function startMosaicoPuroApp(): void {
     Bridge.sendScore(game.rushScore);
 
     const lvl = game.activeCatalog[game.levelIdx];
-    drawArtThumb(winPreviewCanvas, lvl, 280, true);
-    winKicker.textContent = '⏱️ Corrida 60s Encerrada';
+    if (winPreviewWrap) winPreviewWrap.style.aspectRatio = '1 / 1';
+    drawArtThumb(winPreviewCanvas, lvl, 280, true, 'contain');
+    winKicker.textContent = 'Corrida 60s Encerrada';
     winHeading.textContent = `${game.rushCount} Mosaico${game.rushCount === 1 ? '' : 's'}!`;
     winStat1Label.textContent = 'Concluídos';
     winStat2Label.textContent = 'Pontuação';
@@ -1390,7 +1558,13 @@ export function startMosaicoPuroApp(): void {
     ovWin.classList.add('visible');
   }
 
-  function loadLevel(idx: number, withTornado?: boolean, modeOverride?: PlayMode, isDaily = false): void {
+  function loadLevel(
+    idx: number,
+    withTornado?: boolean,
+    modeOverride?: PlayMode,
+    isDaily = false,
+    allowResume = true
+  ): void {
     const mode: PlayMode = modeOverride || game.mode || 'classico';
     game.mode = mode;
     game.isDailySession = isDaily;
@@ -1405,6 +1579,7 @@ export function startMosaicoPuroApp(): void {
     game.activeCatalog = catalog;
     const safeIdx = ((idx % catalog.length) + catalog.length) % catalog.length;
     const lvl = catalog[safeIdx];
+    activePalette = getLevelPalette(lvl);
     game.levelIdx = safeIdx;
     game.rows = lvl.art.length;
     game.cols = lvl.art[0].length;
@@ -1416,8 +1591,7 @@ export function startMosaicoPuroApp(): void {
     game.target = new Uint8Array(game.total);
     for (let r = 0; r < game.rows; r++) {
       for (let c = 0; c < game.cols; c++) {
-        const id = KEY_TO_ID[lvl.art[r][c]];
-        game.target[r * game.cols + c] = id !== undefined ? id : 0;
+        game.target[r * game.cols + c] = resolveCellColorId(lvl, lvl.art[r][c]);
       }
     }
 
@@ -1432,8 +1606,11 @@ export function startMosaicoPuroApp(): void {
     }
     game.zenColors = uColors;
     game.zenNumByColor.fill(0);
-    for (let i = 0; i < uColors.length; i++) game.zenNumByColor[uColors[i]] = i + 1;
-    // Always start Zen bar at color #1!
+    for (let i = 0; i < uColors.length; i++) {
+      if (uColors[i] < game.zenNumByColor.length) {
+        game.zenNumByColor[uColors[i]] = i + 1;
+      }
+    }
     game.activeZenColor = uColors[0] ?? 0;
     game.zenPainting = false;
     game.waveOrder = uColors.slice();
@@ -1442,18 +1619,47 @@ export function startMosaicoPuroApp(): void {
     game.locked = new Uint8Array(game.total);
     game.selMask = new Uint8Array(game.total);
     game.reservedMask = new Uint8Array(game.total);
+    game.tray = [];
+    game.moves = 0;
+    game.peakTray = 0;
 
-    if (mode === 'zen') {
-      game.bead = new Uint8Array(game.total);
-      game.bead.fill(EMPTY);
-    } else {
-      game.bead = createDerangement(game.target, game.rows, game.cols);
-      for (let i = 0; i < game.total; i++) {
-        game.locked[i] = game.bead[i] === game.target[i] ? 1 : 0;
+    // Check if player has an in-progress session saved for this artwork
+    let resumed = false;
+    const savedEntry =
+      allowResume && (mode === 'classico' || mode === 'zen') && saveState.inProgress
+        ? saveState.inProgress[getProgressKey(mode, lvl)]
+        : undefined;
+
+    if (savedEntry) {
+      const decBead = decodeUint8B64(savedEntry.beadB64, game.total);
+      const decLocked = decodeUint8B64(savedEntry.lockedB64, game.total);
+      if (decBead && decLocked) {
+        game.bead = decBead;
+        game.locked = decLocked;
+        game.tray = savedEntry.tray.slice(0, game.trayCap);
+        game.moves = savedEntry.moves;
+        game.peakTray = savedEntry.peakTray;
+        game.elapsedSec = savedEntry.elapsedSec;
+        if (mode === 'zen' && typeof savedEntry.activeZenColor === 'number') {
+          game.activeZenColor = savedEntry.activeZenColor;
+        }
+        resumed = true;
       }
     }
 
-    game.tray = [];
+    if (!resumed) {
+      if (mode === 'zen') {
+        game.bead = new Uint8Array(game.total);
+        game.bead.fill(EMPTY);
+      } else {
+        game.bead = createDerangement(game.target, game.rows, game.cols);
+        for (let i = 0; i < game.total; i++) {
+          game.locked[i] = game.bead[i] === game.target[i] ? 1 : 0;
+        }
+      }
+      if (mode !== 'rapida-60s') game.elapsedSec = 0;
+    }
+
     game.zoom = 1;
     game.panX = 0;
     game.panY = 0;
@@ -1464,8 +1670,6 @@ export function startMosaicoPuroApp(): void {
     game.hoverCluster = [];
     game.hoverCell = -1;
     game.hoverTray = false;
-    game.moves = 0;
-    game.peakTray = 0;
     game.snapStreak = 0;
     game.flying = [];
     game.particles = [];
@@ -1480,7 +1684,7 @@ export function startMosaicoPuroApp(): void {
     game.trayShake = 0;
     game.finale = null;
 
-    const allowTornado = Boolean(withTornado) && mode !== 'zen' && mode !== 'rapida-60s';
+    const allowTornado = !resumed && Boolean(withTornado) && mode !== 'zen' && mode !== 'rapida-60s';
     if (allowTornado) {
       game.intro = createTornadoIntro();
       if (mode === 'rapida-sprint' || mode === 'rapida-cor') game.intro.dur = 1.95;
@@ -1490,31 +1694,35 @@ export function startMosaicoPuroApp(): void {
       game.status = 'playing';
     }
 
-    if (mode !== 'rapida-60s') game.elapsedSec = 0;
     const usesTray = mode === 'classico' || mode === 'rapida-sprint' || mode === 'rapida-60s';
     game.trayOpen = usesTray;
     btnTrayToggle.style.display = usesTray ? 'inline-flex' : 'none';
 
     ovWin.classList.remove('visible');
+    const tierBadge = lvl.tier ? TIER_LABEL_MAP[lvl.tier] : `Nível ${safeIdx + 1}`;
     const modeTag =
       mode === 'zen'
-        ? 'Modo Zen'
+        ? `Zen • ${tierBadge}`
         : mode === 'rapida-sprint'
           ? 'Sprint 8×8'
           : mode === 'rapida-60s'
             ? `Corrida 60s • #${game.rushCount + 1}`
             : mode === 'rapida-cor'
               ? 'Relâmpago por Cor'
-              : `Nível ${safeIdx + 1}`;
+              : tierBadge;
     uiLevel.textContent = modeTag;
     uiName.textContent = `${lvl.name} (${game.cols}×${game.rows})`;
-    uiHint.textContent = allowTornado
-      ? 'Observe a paisagem...'
-      : mode === 'zen'
-        ? 'Toque ou deslize nas casas do número ativo'
-        : mode === 'rapida-cor'
-          ? 'Toque nas pedrinhas da cor da onda!'
-          : 'Toque para levantar • Pinça ou scroll para zoom';
+    uiHint.textContent = resumed
+      ? 'Continuando de onde você parou'
+      : allowTornado
+        ? 'Observe a obra original...'
+        : mode === 'zen'
+          ? game.total > 600
+            ? 'Toque para pintar • Faça pinça para ver os números'
+            : 'Toque ou deslize nas casas do número ativo'
+          : mode === 'rapida-cor'
+            ? 'Toque nas pedrinhas da cor da onda!'
+            : 'Toque para levantar • Pinça ou scroll para zoom';
 
     if (mode === 'classico') {
       saveState.currentLevel = safeIdx;
@@ -1525,7 +1733,6 @@ export function startMosaicoPuroApp(): void {
     clampCamera();
     rebuildStaticCaches();
     renderZenBar();
-    // Reset Zen scroll container to leftmost chip (#1)
     if (mode === 'zen') zenBar.scrollLeft = 0;
     updateWaveUI();
     updateTimerUI();
@@ -1582,7 +1789,7 @@ export function startMosaicoPuroApp(): void {
     game.hoverCluster = [];
     boardDirty = true;
     const liftPt = cellCenterScreen(cellIdx);
-    spawnSparks(liftPt.x, liftPt.y, COLOR_HEX[game.bead[cellIdx]], 4, false);
+    spawnSparks(liftPt.x, liftPt.y, colorHex(game.bead[cellIdx]), 4, false);
     AudioFX.playLift(cluster.length);
     Bridge.hapticTap('light');
     uiHint.textContent =
@@ -1664,7 +1871,7 @@ export function startMosaicoPuroApp(): void {
         y0: from.y - 5,
         x1: to.x,
         y1: to.y,
-        delay: Math.min(0.24, i * 0.024),
+        delay: Math.min(0.24, i * 0.018),
         t: 0,
         dur: 0.22,
         dstType: 0,
@@ -1725,7 +1932,7 @@ export function startMosaicoPuroApp(): void {
     }
     if (sel.items.length === 0) {
       game.selection = null;
-      uiHint.textContent = 'Encaixe perfeito!';
+      uiHint.textContent = 'Detalhe da pintura revelado!';
     } else {
       uiHint.textContent = `Moveu ${moveCount} — ${sel.items.length} flutuando`;
     }
@@ -1765,7 +1972,7 @@ export function startMosaicoPuroApp(): void {
         y0: from.y - 5,
         x1: to.x,
         y1: to.y,
-        delay: Math.min(0.22, i * 0.02),
+        delay: Math.min(0.22, i * 0.016),
         t: 0,
         dur: 0.22,
         dstType: 1,
@@ -1814,7 +2021,7 @@ export function startMosaicoPuroApp(): void {
 
     if (game.selection && game.selection.items.length > 0) {
       uiHeld.classList.add('active');
-      uiHeldSwatch.style.background = COLOR_HEX[game.selection.color];
+      uiHeldSwatch.style.background = colorHex(game.selection.color);
       uiHeldCount.textContent = `${game.selection.items.length} flutuando ✕`;
     } else {
       uiHeld.classList.remove('active');
@@ -1833,7 +2040,9 @@ export function startMosaicoPuroApp(): void {
     if (!saveState.completedKeys.includes(key)) saveState.completedKeys.push(key);
     if (mode === 'classico' && !saveState.completed.includes(idx)) saveState.completed.push(idx);
 
-    // Track real Daily Challenge completion if today's spotlight level was finished!
+    const lvl = game.activeCatalog[idx];
+    if (lvl) clearInProgress(mode, lvl);
+
     const cat = mode === 'zen' ? ZEN_LEVELS : mode === 'classico' ? LEVELS : null;
     if (cat) {
       const daily = getDailyChallengeInfo(cat.length);
@@ -1856,8 +2065,8 @@ export function startMosaicoPuroApp(): void {
       game.timeLeft = Math.min(99, game.timeLeft + 15);
       AudioFX.playColorComplete();
       Bridge.hapticTap('success');
-      const cx = layout.gridX + layout.gridSize * 0.5;
-      const cy = layout.gridY + layout.gridSize * 0.35;
+      const cx = layout.gridX + layout.gridW * 0.5;
+      const cy = layout.gridY + layout.gridH * 0.35;
       spawnSparks(cx, cy, '#ffd046', 26, true);
       game.popups.push({
         x: cx,
@@ -1890,12 +2099,11 @@ export function startMosaicoPuroApp(): void {
   }
 
   // =========================================================================
-  // FULLSCREEN LAYOUT & CANVAS RENDER
+  // FULLSCREEN RECTANGULAR LAYOUT & CANVAS RENDER
   // =========================================================================
   function computeLayout(): void {
     const w = Math.max(260, window.innerWidth);
     const h = Math.max(380, window.innerHeight);
-    // Cap DPR at 2.25 so 3x Retina/OLED devices stay razor-sharp without blowing GPU fill-rate during Tornado
     const dpr = Math.min(window.devicePixelRatio || 1, 2.25);
 
     layout.w = w;
@@ -1906,28 +2114,43 @@ export function startMosaicoPuroApp(): void {
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
 
-    const gridSize = Math.floor(Math.min(w, h) * 0.96);
-    layout.gridSize = gridSize;
-    layout.cellSize = gridSize / game.cols;
-    layout.gridX = Math.floor((w - gridSize) * 0.5);
-    layout.gridY = Math.floor((h - gridSize) * 0.5);
-
-    const trayW = Math.min(w - 20, 440);
-    const trayH = Math.min(138, Math.max(96, Math.floor(h * 0.19)));
+    const trayW = Math.min(w - 20, 448);
+    const trayH = Math.min(134, Math.max(92, Math.floor(h * 0.175)));
     layout.trayW = trayW;
     layout.trayH = trayH;
     layout.trayX = Math.floor((w - trayW) * 0.5);
     layout.trayY = h - trayH - 12;
 
-    const padX = 12;
-    const padY = 10;
-    const availW = trayW - padX * 2;
-    const availH = trayH - padY * 2;
-    const gap = Math.max(3, Math.min(5, Math.floor(availW * 0.011)));
-    layout.slotSize = Math.floor(
-      Math.min(
-        (availW - gap * (game.trayCols - 1)) / game.trayCols,
-        (availH - gap * (game.trayRows - 1)) / game.trayRows
+    const usesTray =
+      game.mode === 'classico' || game.mode === 'rapida-sprint' || game.mode === 'rapida-60s';
+    const topPad = 60;
+    const bottomPad = usesTray && game.trayOpen ? trayH + 54 : game.mode === 'zen' ? 112 : 66;
+    const availW = Math.max(180, w - 24);
+    const availH = Math.max(180, h - topPad - bottomPad);
+
+    const cellSize = Math.min(availW / game.cols, availH / game.rows);
+    const gridW = cellSize * game.cols;
+    const gridH = cellSize * game.rows;
+
+    layout.cellSize = cellSize;
+    layout.gridW = gridW;
+    layout.gridH = gridH;
+    layout.gridSize = Math.max(gridW, gridH);
+    layout.gridX = Math.floor((w - gridW) * 0.5);
+    layout.gridY = Math.floor(topPad + (availH - gridH) * 0.5);
+
+    const padX = 10;
+    const padY = 9;
+    const tAvailW = trayW - padX * 2;
+    const tAvailH = trayH - padY * 2;
+    const gap = Math.max(2, Math.min(5, Math.floor(tAvailW * 0.01)));
+    layout.slotSize = Math.max(
+      10,
+      Math.floor(
+        Math.min(
+          (tAvailW - gap * (game.trayCols - 1)) / game.trayCols,
+          (tAvailH - gap * (game.trayRows - 1)) / game.trayRows
+        )
       )
     );
     layout.slotGap = gap;
@@ -1936,7 +2159,7 @@ export function startMosaicoPuroApp(): void {
     layout.slotOriginX = layout.trayX + Math.floor((trayW - usedW) * 0.5);
     layout.slotOriginY = layout.trayY + Math.floor((trayH - usedH) * 0.5);
 
-    trayAnchor.style.height = game.trayOpen ? trayH + 4 + 'px' : '0px';
+    trayAnchor.style.height = usesTray && game.trayOpen ? trayH + 4 + 'px' : '0px';
     buildBackdropCache();
   }
 
@@ -1950,52 +2173,95 @@ export function startMosaicoPuroApp(): void {
     if (backdropCache) {
       ctx.drawImage(backdropCache, 0, 0, layout.w, layout.h);
     } else {
-      ctx.fillStyle = '#fff6ec';
+      ctx.fillStyle = '#faf8f3';
       ctx.fillRect(0, 0, layout.w, layout.h);
     }
 
     const gx = layout.gridX;
     const gy = layout.gridY;
+    const gw = layout.gridW;
+    const gh = layout.gridH;
     const gs = layout.gridSize;
     const cs = layout.cellSize;
     const sel = game.selection;
 
     ctx.save();
     const pulseScale = 1 + game.boardPulse * 0.018;
-    const mcx = gx + game.panX + gs * game.zoom * 0.5;
-    const mcy = gy + game.panY + gs * game.zoom * 0.5;
+    const mcx = gx + game.panX + gw * game.zoom * 0.5;
+    const mcy = gy + game.panY + gh * game.zoom * 0.5;
     ctx.translate(mcx, mcy);
     ctx.scale(pulseScale, pulseScale);
-    ctx.translate(-gs * game.zoom * 0.5, -gs * game.zoom * 0.5);
+    ctx.translate(-gw * game.zoom * 0.5, -gh * game.zoom * 0.5);
     ctx.scale(game.zoom, game.zoom);
 
-    ctx.fillStyle = 'rgba(116, 98, 148, 0.12)';
-    rrPath(ctx, 2, 6, gs, gs, 14 / game.zoom);
+    ctx.fillStyle = 'rgba(23, 22, 20, 0.16)';
+    rrPath(ctx, 2, 6, gw, gh, 14 / game.zoom);
     ctx.fill();
 
-    const wSz = cs * 0.86;
+    const wSz = cs * 0.88;
     const lSz = cs * 0.96;
 
     ctx.save();
-    rrPath(ctx, 0, 0, gs, gs, 12 / game.zoom);
+    rrPath(ctx, 0, 0, gw, gh, 12 / game.zoom);
     ctx.clip();
     if (game.intro && bgCache) {
-      ctx.drawImage(bgCache, 0, 0, gs, gs);
+      ctx.drawImage(bgCache, 0, 0, gw, gh);
     } else if (boardLayerCache) {
-      ctx.drawImage(boardLayerCache, 0, 0, gs, gs);
+      ctx.drawImage(boardLayerCache, 0, 0, gw, gh);
+    }
+
+    // Pure ungrouted HD artwork fusion bloom during the 100% Victory Sequence!
+    if (game.finale && activeHdImg) {
+      const lvl = game.activeCatalog[game.levelIdx];
+      const fusionAlpha = Math.min(1, game.finale.t / 0.72);
+      ctx.save();
+      ctx.globalAlpha = fusionAlpha * 0.86;
+      drawCroppedArtwork(ctx, activeHdImg, lvl?.imageCrop, 0, 0, gw, gh, 'fill');
+      ctx.restore();
+    }
+
+    // Dynamic razor-sharp vector numbers in Zen Mode on dense tiers (Avançado/Profissional/Lendário) when zoomed in!
+    if (game.mode === 'zen' && cs < 13 && cs * game.zoom >= 13) {
+      const invZ = 1 / game.zoom;
+      const viewX0 = (-gx - game.panX) * invZ;
+      const viewY0 = (-gy - game.panY) * invZ;
+      const viewX1 = (layout.w - gx - game.panX) * invZ;
+      const viewY1 = (layout.h - gy - game.panY) * invZ;
+      const cMin = Math.max(0, Math.floor(viewX0 / cs));
+      const cMax = Math.min(game.cols - 1, Math.ceil(viewX1 / cs));
+      const rMin = Math.max(0, Math.floor(viewY0 / cs));
+      const rMax = Math.min(game.rows - 1, Math.ceil(viewY1 / cs));
+
+      const fSz = cs * 0.48;
+      ctx.font = `800 ${fSz.toFixed(2)}px system-ui, -apple-system, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let r = rMin; r <= rMax; r++) {
+        for (let c = cMin; c <= cMax; c++) {
+          const idx = r * game.cols + c;
+          if (game.locked[idx]) continue;
+          const cid = game.target[idx];
+          const num = game.zenNumByColor[cid];
+          if (num > 0) {
+            ctx.fillStyle = cid === game.activeZenColor ? '#1e3a8a' : 'rgba(30, 35, 56, 0.84)';
+            ctx.fillText(String(num), (c + 0.5) * cs, (r + 0.53) * cs);
+          }
+        }
+      }
     }
     ctx.restore();
 
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
-    ctx.lineWidth = 2.6 / game.zoom;
-    rrPath(ctx, 0, 0, gs, gs, 12 / game.zoom);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.90)';
+    ctx.lineWidth = 2.4 / game.zoom;
+    rrPath(ctx, 0, 0, gw, gh, 12 / game.zoom);
     ctx.stroke();
 
-    // TORNADO INTRO ANIMATION
+    // TORNADO INTRO ANIMATION ("Esmalte Vivo" HD Painting crystallizing into stones!)
     if (game.intro) {
       const intro = game.intro;
       const t = intro.t;
-      const center = gs * 0.5;
+      const centerX = gw * 0.5;
+      const centerY = gh * 0.5;
       const isQuickTornado = intro.dur < 2.2;
       const flingPeak = isQuickTornado ? 1.38 : 2.02;
       const intensity = t < 0.52 ? 0 : Math.min(1, (t - 0.52) / (isQuickTornado ? 0.78 : 1.18));
@@ -2010,7 +2276,16 @@ export function startMosaicoPuroApp(): void {
         const lAt = intro.liftAt[i] * timeScale;
 
         if (t < lAt) {
-          ctx.drawImage(lockedSprites[game.target[i]], homeX - lSz * 0.5, homeY - lSz * 0.5, lSz, lSz);
+          if (hdBoardReady && hdBoardCache) {
+            const sx = Math.round(c * cs * dpr);
+            const sy = Math.round(r * cs * dpr);
+            const sw = Math.max(1, Math.round((c + 1) * cs * dpr) - sx);
+            const sh = Math.max(1, Math.round((r + 1) * cs * dpr) - sy);
+            ctx.drawImage(hdBoardCache, sx, sy, sw, sh, c * cs, r * cs, cs, cs);
+          } else {
+            const lSpr = lockedSprites[game.target[i]] || lockedSprites[0];
+            ctx.drawImage(lSpr, homeX - lSz * 0.5, homeY - lSz * 0.5, lSz, lSz);
+          }
         } else if (t < flingPeak) {
           const el = t - lAt;
           const swirlP = Math.min(1, el / (0.36 * timeScale));
@@ -2020,13 +2295,16 @@ export function startMosaicoPuroApp(): void {
 
           const ang = intro.flingAng[i] + el * intro.spin[i] * (0.55 + 0.75 * intensE);
           const orbRad = (intro.orbitR[i] * (0.45 + 0.55 * intensE) + flingE * intro.flingDist[i]) * gs;
-          const vx = center + Math.cos(ang) * orbRad;
+          const vx = centerX + Math.cos(ang) * orbRad;
           const vy =
-            center + Math.sin(ang) * orbRad * (0.72 + 0.28 * flingE) - (0.06 + 0.14 * flingE) * gs;
+            centerY + Math.sin(ang) * orbRad * (0.72 + 0.28 * flingE) - (0.06 + 0.14 * flingE) * gs;
 
           const x = homeX + (vx - homeX) * easeOutCubic(swirlP);
           const y = homeY + (vy - homeY) * easeOutCubic(swirlP);
-          const spr = flingP > 0.35 ? wrongSprites[game.bead[i]] : lockedSprites[game.target[i]];
+          const spr =
+            flingP > 0.35
+              ? wrongSprites[game.bead[i]] || wrongSprites[0]
+              : lockedSprites[game.target[i]] || lockedSprites[0];
           const ds = wSz * (1 + 0.24 * flingE + 0.1 * swirlP);
           ctx.drawImage(spr, x - ds * 0.5, y - ds * 0.5, ds, ds);
         } else {
@@ -2036,13 +2314,14 @@ export function startMosaicoPuroApp(): void {
           const peakEl = flingPeak - lAt;
           const ang = intro.flingAng[i] + peakEl * intro.spin[i] * 1.3;
           const orbRad = (intro.orbitR[i] + intro.flingDist[i]) * gs;
-          const startX = center + Math.cos(ang) * orbRad;
-          const startY = center + Math.sin(ang) * orbRad - 0.2 * gs;
+          const startX = centerX + Math.cos(ang) * orbRad;
+          const startY = centerY + Math.sin(ang) * orbRad - 0.2 * gs;
 
           const x = startX + (homeX - startX) * Math.min(1, se);
           const y = startY + (homeY - startY) * Math.min(1, se) - Math.sin(sp * Math.PI) * cs * 1.4;
           const ds = wSz * (1 + (1 - sp) * 0.28);
-          ctx.drawImage(wrongSprites[game.bead[i]], x - ds * 0.5, y - ds * 0.5, ds, ds);
+          const spr = wrongSprites[game.bead[i]] || wrongSprites[0];
+          ctx.drawImage(spr, x - ds * 0.5, y - ds * 0.5, ds, ds);
         }
       }
 
@@ -2053,13 +2332,13 @@ export function startMosaicoPuroApp(): void {
         const fadeOut = Math.min(1, (funnelEnd - t) / 0.28);
         const alpha = Math.max(0, Math.min(fadeIn, fadeOut));
         const scale = 0.28 + 0.88 * intensE;
-        const hFunnel = gs * 0.46 * scale;
-        const baseX = center + Math.sin(t * 11) * (3 + 8 * intensE);
-        const baseY = center + gs * 0.08 * scale;
+        const hFunnel = gs * 0.44 * scale;
+        const baseX = centerX + Math.sin(t * 11) * (3 + 8 * intensE);
+        const baseY = centerY + gh * 0.08 * scale;
 
         ctx.save();
         ctx.globalAlpha = alpha;
-        ctx.fillStyle = 'rgba(84, 96, 136, 0.16)';
+        ctx.fillStyle = 'rgba(42, 46, 68, 0.18)';
         ctx.beginPath();
         ctx.ellipse(baseX, baseY + 6, gs * 0.09 * scale, gs * 0.032 * scale, 0, 0, Math.PI * 2);
         ctx.fill();
@@ -2072,12 +2351,12 @@ export function startMosaicoPuroApp(): void {
           const cy = baseY - frac * hFunnel;
           const cx = baseX + wobble;
 
-          ctx.fillStyle = k % 2 === 0 ? 'rgba(255, 255, 255, 0.34)' : 'rgba(176, 220, 255, 0.30)';
+          ctx.fillStyle = k % 2 === 0 ? 'rgba(255, 255, 255, 0.36)' : 'rgba(196, 224, 255, 0.30)';
           ctx.beginPath();
           ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
           ctx.fill();
 
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.84)';
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.86)';
           ctx.lineWidth = (1.6 + 1.2 * intensE) / game.zoom;
           ctx.beginPath();
           const a0 = t * (10 + 12 * intensE) + k * 1.05;
@@ -2096,7 +2375,7 @@ export function startMosaicoPuroApp(): void {
         if (game.bead[i] === EMPTY && !game.reservedMask[i] && game.target[i] === sel.color) {
           const r = (i / game.cols) | 0;
           const c = i - r * game.cols;
-          ctx.strokeRect(c * cs + 1, r * cs + 1, cs - 2, cs - 2);
+          ctx.strokeRect(c * cs + 0.8, r * cs + 0.8, Math.max(1, cs - 1.6), Math.max(1, cs - 1.6));
         }
       }
     }
@@ -2106,7 +2385,7 @@ export function startMosaicoPuroApp(): void {
       const a = 1 - wf.t / wf.dur;
       const r = (wf.cellIdx / game.cols) | 0;
       const c = wf.cellIdx - r * game.cols;
-      ctx.fillStyle = `rgba(239, 68, 68, ${a * 0.55})`;
+      ctx.fillStyle = `rgba(239, 68, 68, ${a * 0.58})`;
       ctx.fillRect(c * cs, r * cs, cs, cs);
     }
 
@@ -2117,8 +2396,12 @@ export function startMosaicoPuroApp(): void {
         const idx = game.hoverCluster[k];
         const r = (idx / game.cols) | 0;
         const c = idx - r * game.cols;
-        rrPath(ctx, c * cs + cs * 0.07, r * cs + cs * 0.07, wSz, wSz, 2.5);
-        ctx.stroke();
+        if (cs >= 14) {
+          rrPath(ctx, c * cs + cs * 0.06, r * cs + cs * 0.06, wSz, wSz, 2.5);
+          ctx.stroke();
+        } else {
+          ctx.strokeRect(c * cs + cs * 0.06, r * cs + cs * 0.06, wSz, wSz);
+        }
       }
     }
 
@@ -2131,37 +2414,28 @@ export function startMosaicoPuroApp(): void {
         const p = Math.min(1, s.t / s.dur);
         const liftY = -5 * (1 - easeOutCubic(p));
         const ds = wSz * (1 + 0.06 * (1 - easeOutCubic(p)));
-        ctx.drawImage(
-          wrongSprites[bCode],
-          (c + 0.5) * cs - ds * 0.5,
-          (r + 0.5) * cs + liftY - ds * 0.5,
-          ds,
-          ds
-        );
+        const spr = wrongSprites[bCode] || wrongSprites[0];
+        ctx.drawImage(spr, (c + 0.5) * cs - ds * 0.5, (r + 0.5) * cs + liftY - ds * 0.5, ds, ds);
       }
     }
 
     if (game.bounces.size > 0) {
       for (const [key, b] of game.bounces.entries()) {
-        if (key >= 10000) continue;
+        if (key >= 100000) continue;
         const bCode = game.bead[key];
         if (bCode === EMPTY) continue;
         const r = (key / game.cols) | 0;
         const c = key - r * game.cols;
-        const sc = 0.82 + 0.18 * easeOutBack(Math.min(1, b.t / b.dur));
-        const ds = lSz * sc;
-        ctx.drawImage(
-          lockedSprites[bCode],
-          (c + 0.5) * cs - ds * 0.5,
-          (r + 0.5) * cs - ds * 0.5,
-          ds,
-          ds
-        );
+        const p = Math.min(1, b.t / b.dur);
+        const flash = 1 - p;
+        ctx.fillStyle = `rgba(255, 252, 220, ${(flash * 0.65).toFixed(3)})`;
+        ctx.fillRect(c * cs, r * cs, cs, cs);
       }
     }
 
-    // CELEBRATION WAVES (Zone, Full-Color & Grand Finale Shimmer!)
+    // CELEBRATION WAVES (60 FPS fast path on large grids!)
     if (game.celebrations.length > 0) {
+      const fastRects = cs < 14 || game.total > 700;
       for (let ci = 0; ci < game.celebrations.length; ci++) {
         const cel = game.celebrations[ci];
         const cells = cel.cells;
@@ -2171,33 +2445,33 @@ export function startMosaicoPuroApp(): void {
           if (localT <= 0 || localT >= cel.dur) continue;
           const p = localT / cel.dur;
           const pulse = Math.sin(p * Math.PI);
-          const pop = cel.isGrandFinale
-            ? 1 + 0.22 * pulse
-            : cel.isFullColor
-              ? 1 + 0.18 * pulse
-              : 1 + 0.13 * pulse;
           const idx = cells[k];
-          const spr = lockedSprites[cel.isGrandFinale ? game.target[idx] : cel.color];
           const r = (idx / game.cols) | 0;
           const c = idx - r * game.cols;
           const cx = (c + 0.5) * cs;
           const cy = (r + 0.5) * cs;
-          const ds = lSz * pop;
-          ctx.drawImage(spr, cx - ds * 0.5, cy - ds * 0.5, ds, ds);
+          const pop = cel.isGrandFinale ? 1 + 0.16 * pulse : 1 + 0.12 * pulse;
+          const ds = cs * pop;
 
           ctx.fillStyle = cel.isGrandFinale
-            ? `rgba(255, 248, 200, ${0.68 * pulse})`
+            ? `rgba(255, 246, 190, ${(0.56 * pulse).toFixed(3)})`
             : cel.isFullColor
-              ? `rgba(255, 245, 190, ${0.58 * pulse})`
-              : `rgba(255, 255, 255, ${0.46 * pulse})`;
-          rrPath(ctx, cx - ds * 0.5, cy - ds * 0.5, ds, ds, Math.max(2, ds * 0.25));
-          ctx.fill();
+              ? `rgba(255, 245, 190, ${(0.52 * pulse).toFixed(3)})`
+              : `rgba(255, 255, 255, ${(0.44 * pulse).toFixed(3)})`;
+
+          if (fastRects) {
+            ctx.fillRect(cx - ds * 0.5, cy - ds * 0.5, ds, ds);
+          } else {
+            rrPath(ctx, cx - ds * 0.5, cy - ds * 0.5, ds, ds, Math.max(2, ds * 0.22));
+            ctx.fill();
+          }
         }
       }
     }
 
     if (sel && sel.source === 'grid') {
-      const spr = wrongSprites[sel.color];
+      const spr = wrongSprites[sel.color] || wrongSprites[0];
+      const fastSel = sel.items.length > 60 || cs < 13;
       for (let k = 0; k < sel.items.length; k++) {
         const idx = sel.items[k];
         const r = (idx / game.cols) | 0;
@@ -2207,25 +2481,35 @@ export function startMosaicoPuroApp(): void {
         const elapsed = Math.max(0, game.clock - sel.liftedAt - sel.delays[k]);
         const p = Math.min(1, elapsed / 0.22);
         const liftEase = easeOutBack(p);
-        const bob = p >= 1 ? Math.sin(game.clock * 4.2 + (r + c) * 0.45) * 1.25 : 0;
-        const liftY = -5.2 * liftEase + bob;
+        const bob = p >= 1 ? Math.sin(game.clock * 4.2 + (r + c) * 0.45) * (cs * 0.06) : 0;
+        const liftY = -Math.min(5.2, cs * 0.34) * liftEase + bob;
         const ds = wSz * (1 + 0.08 * liftEase);
 
-        ctx.fillStyle = `rgba(22, 34, 62, ${0.25 * Math.min(1, p)})`;
-        rrPath(ctx, cx - wSz * 0.44, cy - wSz * 0.4 + 3, wSz * 0.88, wSz * 0.88, 2.5);
-        ctx.fill();
-        ctx.drawImage(spr, cx - ds * 0.5, cy + liftY - ds * 0.5, ds, ds);
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-        ctx.lineWidth = 1.3 / game.zoom;
-        rrPath(ctx, cx - ds * 0.5, cy + liftY - ds * 0.5, ds, ds, 2.5);
-        ctx.stroke();
+        ctx.fillStyle = `rgba(18, 22, 36, ${0.26 * Math.min(1, p)})`;
+        if (fastSel) {
+          ctx.fillRect(cx - wSz * 0.44, cy - wSz * 0.4 + 2, wSz * 0.88, wSz * 0.88);
+          ctx.drawImage(spr, cx - ds * 0.5, cy + liftY - ds * 0.5, ds, ds);
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+          ctx.lineWidth = 1.2 / game.zoom;
+          ctx.strokeRect(cx - ds * 0.5, cy + liftY - ds * 0.5, ds, ds);
+        } else {
+          rrPath(ctx, cx - wSz * 0.44, cy - wSz * 0.4 + 3, wSz * 0.88, wSz * 0.88, 2.5);
+          ctx.fill();
+          ctx.drawImage(spr, cx - ds * 0.5, cy + liftY - ds * 0.5, ds, ds);
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+          ctx.lineWidth = 1.3 / game.zoom;
+          rrPath(ctx, cx - ds * 0.5, cy + liftY - ds * 0.5, ds, ds, 2.5);
+          ctx.stroke();
+        }
       }
     }
 
     ctx.restore();
 
     // FLOATING STORAGE TRAY
-    if (game.trayOpen && trayLayerCache) {
+    const usesTray =
+      game.mode === 'classico' || game.mode === 'rapida-sprint' || game.mode === 'rapida-60s';
+    if (usesTray && game.trayOpen && trayLayerCache) {
       const shakeX = game.trayShake > 0 ? Math.sin(game.trayShake * 55) * 4.5 : 0;
       const tx = layout.trayX + shakeX;
       const ty = layout.trayY;
@@ -2234,14 +2518,18 @@ export function startMosaicoPuroApp(): void {
       const free = game.trayCap - (game.tray.length + inFlight);
       const canAcceptGrid = sel && sel.source === 'grid' && free > 0;
 
-      ctx.fillStyle = 'rgba(110, 92, 138, 0.14)';
+      ctx.fillStyle = 'rgba(23, 22, 20, 0.14)';
       rrPath(ctx, tx, ty + 6, layout.trayW, layout.trayH, 20);
       ctx.fill();
 
       ctx.drawImage(trayLayerCache, tx, ty, layout.trayW, layout.trayH);
 
-      ctx.strokeStyle = canAcceptGrid ? '#4895ef' : free === 0 ? '#f26d5b' : 'rgba(255, 255, 255, 0.96)';
-      ctx.lineWidth = canAcceptGrid ? 2.4 : 1.6;
+      ctx.strokeStyle = canAcceptGrid
+        ? '#3b82d6'
+        : free === 0
+          ? '#e06247'
+          : 'rgba(30, 29, 27, 0.18)';
+      ctx.lineWidth = canAcceptGrid ? 2.4 : 1.4;
       rrPath(ctx, tx, ty, layout.trayW, layout.trayH, 20);
       ctx.stroke();
 
@@ -2249,8 +2537,8 @@ export function startMosaicoPuroApp(): void {
         const ss = layout.slotSize;
         const sg = layout.slotGap;
         const tSz = ss * 0.88;
-        const sr = Math.max(2.5, Math.min(4.5, ss * 0.18));
-        const spr = traySprites[sel.color];
+        const sr = Math.max(2, Math.min(4.5, ss * 0.18));
+        const spr = traySprites[sel.color] || traySprites[0];
         for (let k = 0; k < sel.items.length; k++) {
           const slotIdx = sel.items[k];
           const r = (slotIdx / game.trayCols) | 0;
@@ -2260,19 +2548,19 @@ export function startMosaicoPuroApp(): void {
           const elapsed = Math.max(0, game.clock - sel.liftedAt - sel.delays[k]);
           const p = Math.min(1, elapsed / 0.2);
           const bob = p >= 1 ? Math.sin(game.clock * 4.2 + slotIdx * 0.5) * 1.1 : 0;
-          const liftY = -5 * easeOutBack(p) + bob;
+          const liftY = -4.5 * easeOutBack(p) + bob;
           const ds = tSz * (1 + 0.08 * easeOutBack(p));
           ctx.drawImage(spr, cx - ds * 0.5, cy + liftY - ds * 0.5, ds, ds);
           ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 1.6;
+          ctx.lineWidth = 1.4;
           rrPath(ctx, cx - ds * 0.5, cy + liftY - ds * 0.5, ds, ds, sr);
           ctx.stroke();
         }
       }
     }
 
-    // FLYING BEADS, SHOCKWAVE RINGS, SPARKS & POPUPS
-    const flyBase = Math.min(30, wSz * game.zoom);
+    // FLYING BEADS, RINGS, SPARKS & POPUPS
+    const flyBase = Math.max(11, Math.min(30, wSz * game.zoom));
     for (let i = 0; i < game.flying.length; i++) {
       const f = game.flying[i];
       if (f.delay > 0) continue;
@@ -2282,7 +2570,8 @@ export function startMosaicoPuroApp(): void {
       const arc = Math.sin(p * Math.PI) * 20;
       const y = f.y0 + (f.y1 - f.y0) * e - arc;
       const ds = flyBase * (1 + Math.sin(p * Math.PI) * 0.2);
-      ctx.drawImage(wrongSprites[f.color], x - ds * 0.5, y - ds * 0.5, ds, ds);
+      const spr = wrongSprites[f.color] || wrongSprites[0];
+      ctx.drawImage(spr, x - ds * 0.5, y - ds * 0.5, ds, ds);
     }
 
     if (game.rings.length > 0) {
@@ -2342,7 +2631,7 @@ export function startMosaicoPuroApp(): void {
   function hitTestGrid(sx: number, sy: number): number {
     const wx = (sx - layout.gridX - game.panX) / game.zoom;
     const wy = (sy - layout.gridY - game.panY) / game.zoom;
-    if (wx < 0 || wx >= layout.gridSize || wy < 0 || wy >= layout.gridSize) return -1;
+    if (wx < 0 || wx >= layout.gridW || wy < 0 || wy >= layout.gridH) return -1;
     const c = Math.floor(wx / layout.cellSize);
     const r = Math.floor(wy / layout.cellSize);
     if (c < 0 || c >= game.cols || r < 0 || r >= game.rows) return -1;
@@ -2367,7 +2656,10 @@ export function startMosaicoPuroApp(): void {
   }
 
   function isInsideTrayBox(sx: number, sy: number): boolean {
+    const usesTray =
+      game.mode === 'classico' || game.mode === 'rapida-sprint' || game.mode === 'rapida-60s';
     return (
+      usesTray &&
       game.trayOpen &&
       sx >= layout.trayX &&
       sx <= layout.trayX + layout.trayW &&
@@ -2607,7 +2899,9 @@ export function startMosaicoPuroApp(): void {
       toggleMute();
     } else if (e.key === 'r' || e.key === 'R') {
       AudioFX.unlock();
-      loadLevel(game.levelIdx, false, game.mode, game.isDailySession);
+      const curLvl = game.activeCatalog[game.levelIdx];
+      if (curLvl) clearInProgress(game.mode, curLvl);
+      loadLevel(game.levelIdx, false, game.mode, game.isDailySession, false);
     }
   });
 
@@ -2621,7 +2915,9 @@ export function startMosaicoPuroApp(): void {
   btnTrayToggle.addEventListener('click', () => {
     AudioFX.unlock();
     game.trayOpen = !game.trayOpen;
-    trayAnchor.style.height = game.trayOpen ? layout.trayH + 4 + 'px' : '0px';
+    computeLayout();
+    clampCamera();
+    rebuildStaticCaches();
     updateHUD();
     render();
   });
@@ -2648,10 +2944,13 @@ export function startMosaicoPuroApp(): void {
       game.rushCount = 0;
       game.rushScore = 0;
     }
-    loadLevel(game.levelIdx, false, game.mode, game.isDailySession);
+    const curLvl = game.activeCatalog[game.levelIdx];
+    if (curLvl) clearInProgress(game.mode, curLvl);
+    loadLevel(game.levelIdx, false, game.mode, game.isDailySession, false);
   });
   document.getElementById('btn-levels')!.addEventListener('click', () => {
     AudioFX.unlock();
+    persistInProgress(true);
     openHub();
   });
   document.getElementById('btn-next-level')!.addEventListener('click', () => {
@@ -2662,7 +2961,7 @@ export function startMosaicoPuroApp(): void {
       game.rushScore = 0;
       loadLevel(0, false, 'rapida-60s');
     } else {
-      loadLevel(game.levelIdx + 1, false, game.mode, false);
+      loadLevel(game.levelIdx + 1, false, game.mode, false, true);
     }
   });
   document.getElementById('btn-replay-win')!.addEventListener('click', () => {
@@ -2672,11 +2971,13 @@ export function startMosaicoPuroApp(): void {
       game.rushCount = 0;
       game.rushScore = 0;
     }
-    loadLevel(game.levelIdx, false, game.mode, game.isDailySession);
+    const curLvl = game.activeCatalog[game.levelIdx];
+    if (curLvl) clearInProgress(game.mode, curLvl);
+    loadLevel(game.levelIdx, false, game.mode, game.isDailySession, false);
   });
 
   // =========================================================================
-  // HUB BIBLIOTECA, VEIL REVEAL & REAL DAILY CHALLENGE
+  // HUB BIBLIOTECA, 6 DIFFICULTY TIERS, VEIL REVEAL & REAL DAILY CHALLENGE
   // =========================================================================
   function isLevelCompletedForHub(hubMode: HubMode, idx: number): boolean {
     if (hubMode === 'rapida') {
@@ -2699,6 +3000,8 @@ export function startMosaicoPuroApp(): void {
         saveState.completedKeys.includes(`rapida-cor:${idx}`)
       );
     }
+    const cat = getCatalogForMode(hubMode);
+    if (cat[idx] && getSavedProgressPct(hubMode, cat[idx]) > 0) return true;
     return isLevelCompletedForHub(hubMode, idx);
   }
 
@@ -2713,11 +3016,11 @@ export function startMosaicoPuroApp(): void {
       const sz = 3.0 + ((seed + i) % 3) * 1.2;
       const dur = (3.4 + ((seed + i * 7) % 5) * 0.65).toFixed(2) + 's';
       const del = (-((i * 0.73 + seed * 0.31) % 4.5)).toFixed(2) + 's';
-      const dx1 = ((i & 1 ? 1 : -1) * (6 + (i % 4) * 3)) + 'px';
+      const dx1 = (i & 1 ? 1 : -1) * (6 + (i % 4) * 3) + 'px';
       const dy1 = -(7 + (i % 3) * 4) + 'px';
-      const dx2 = ((i & 1 ? -1 : 1) * (5 + (i % 3) * 4)) + 'px';
+      const dx2 = (i & 1 ? -1 : 1) * (5 + (i % 3) * 4) + 'px';
       const dy2 = -(14 + (i % 4) * 3) + 'px';
-      const dx3 = ((i & 1 ? 1 : -1) * (4 + (i % 2) * 4)) + 'px';
+      const dx3 = (i & 1 ? 1 : -1) * (4 + (i % 2) * 4) + 'px';
       const dy3 = -(5 + (i % 3) * 3) + 'px';
       m.style.cssText = `left:${px}%;top:${py}%;width:${sz}px;height:${sz}px;--dur:${dur};--del:${del};--dx1:${dx1};--dy1:${dy1};--dx2:${dx2};--dy2:${dy2};--dx3:${dx3};--dy3:${dy3};`;
       veil.appendChild(m);
@@ -2755,7 +3058,7 @@ export function startMosaicoPuroApp(): void {
     revLayer.style.setProperty('--rx', rx.toFixed(1) + '%');
     revLayer.style.setProperty('--ry', ry.toFixed(1) + '%');
     const crispCv = document.createElement('canvas');
-    drawArtThumb(crispCv, catalog[idx], 192, false);
+    drawArtThumb(crispCv, catalog[idx], 220, false, 'card');
     revLayer.appendChild(crispCv);
     surfaceEl.appendChild(revLayer);
 
@@ -2784,7 +3087,10 @@ export function startMosaicoPuroApp(): void {
     const lvl = catalog[idx];
     const rows = lvl.art.length;
     const cols = lvl.art[0].length;
-    drawArtThumb(revealCanvas, lvl, 280, true);
+    if (revealStageEl) {
+      revealStageEl.style.removeProperty('aspect-ratio');
+    }
+    drawArtThumb(revealCanvas, lvl, 280, true, 'contain');
     const mLabel =
       modeKey === 'zen'
         ? 'Modo Zen'
@@ -2793,9 +3099,11 @@ export function startMosaicoPuroApp(): void {
             ? 'Relâmpago por Cor'
             : 'Sprint 8×8'
           : 'Modo Clássico';
-    revealKicker.textContent = `${mLabel}${lvl.category ? ' • ' + lvl.category : ''}`;
+    const tierPart = lvl.tier && modeKey !== 'rapida' ? ` • ${TIER_LABEL_MAP[lvl.tier]}` : '';
+    revealKicker.textContent = `${mLabel}${tierPart}`;
     revealTitle.textContent = lvl.name;
-    revealMeta.textContent = `${cols}×${rows} • ${rows * cols} pedrinhas`;
+    const palCount = getLevelPalette(lvl).length;
+    revealMeta.textContent = `${cols}×${rows} • ${(rows * cols).toLocaleString('pt-BR')} pedras • ${palCount} tons`;
     ovReveal.classList.add('visible');
   }
 
@@ -2808,20 +3116,23 @@ export function startMosaicoPuroApp(): void {
     stageLevelIdx = safeIdx;
     const lvl = catalog[safeIdx];
     const revealed = isLevelRevealed(modeKey, safeIdx);
+    const progPct = getSavedProgressPct(modeKey, lvl);
     const dim = `${lvl.art[0].length}×${lvl.art.length}`;
+    const tierText = lvl.tier && modeKey !== 'rapida' ? ` • ${TIER_LABEL_MAP[lvl.tier]}` : '';
     const modeLabel =
       modeKey === 'zen'
-        ? 'Modo Zen'
+        ? 'Zen'
         : modeKey === 'rapida'
           ? activeQuickArtMode === 'rapida-cor'
             ? 'Relâmpago'
             : 'Sprint 8×8'
           : 'Clássico';
 
-    if (hubKickerEl) hubKickerEl.textContent = `${modeLabel} • ${dim}`;
+    if (hubKickerEl) hubKickerEl.textContent = `${modeLabel}${tierText} • ${dim}`;
     hubTitleEl.textContent = lvl.name;
     if (btnMesaPlay) {
-      btnMesaPlay.textContent = revealed ? 'Jogar' : 'Revelar';
+      btnMesaPlay.textContent =
+        progPct > 0 ? `Continuar • ${progPct}%` : revealed ? 'Jogar' : 'Revelar';
     }
     liveMesa?.setArtwork(lvl);
   }
@@ -2835,6 +3146,7 @@ export function startMosaicoPuroApp(): void {
     const mk = modeKey || activeHubMode;
     const isDone = isLevelCompletedForHub(mk, idx);
     const revealed = isLevelRevealed(mk, idx);
+    const progPct = getSavedProgressPct(mk, lvl);
     const isOnStage = mk === activeHubMode && idx === stageLevelIdx;
     const card = document.createElement('button');
     card.type = 'button';
@@ -2844,7 +3156,7 @@ export function startMosaicoPuroApp(): void {
     wrap.className = 'art-thumb-wrap';
     const cv = document.createElement('canvas');
     cv.className = 'art-base';
-    drawArtThumb(cv, lvl, 192, false);
+    drawArtThumb(cv, lvl, 220, false, 'card');
     wrap.appendChild(cv);
 
     if (!revealed) {
@@ -2856,10 +3168,20 @@ export function startMosaicoPuroApp(): void {
       pill.className = 'art-pill done';
       pill.textContent = 'Concluída ✓';
       wrap.appendChild(pill);
+    } else if (progPct > 0) {
+      const pill = document.createElement('span');
+      pill.className = 'art-pill in-progress';
+      pill.textContent = `Em curso • ${progPct}%`;
+      wrap.appendChild(pill);
     } else if (!revealed) {
       const pill = document.createElement('span');
       pill.className = 'art-pill mystery';
-      pill.textContent = 'Revelar';
+      pill.textContent = lvl.tier && mk !== 'rapida' ? TIER_LABEL_MAP[lvl.tier] : 'Revelar';
+      wrap.appendChild(pill);
+    } else if (lvl.tier && mk !== 'rapida') {
+      const pill = document.createElement('span');
+      pill.className = 'art-pill';
+      pill.textContent = TIER_LABEL_MAP[lvl.tier];
       wrap.appendChild(pill);
     } else if (lvl.badge) {
       const pill = document.createElement('span');
@@ -2936,19 +3258,19 @@ export function startMosaicoPuroApp(): void {
             id: 'rapida-sprint',
             svg: '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/>',
             title: 'Sprint 8×8',
-            desc: 'Mini-mosaico 8×8 com cronômetro e medalha Ouro/Prata/Bronze.'
+            desc: 'Recorte HD 8×8 com cronômetro e medalha Ouro/Prata/Bronze.'
           },
           {
             id: 'rapida-60s',
             svg: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/>',
             title: 'Corrida 60s',
-            desc: 'Micro-mosaicos 6×6 infinitos (+15s e multiplicador a cada arte).'
+            desc: 'Recortes 6×6 em sequência (+15s e multiplicador a cada obra).'
           },
           {
             id: 'rapida-cor',
             svg: '<path d="M2 12c2.5-3 5-3 7.5 0s5 3 7.5 0 3.5-2 5 0"/><path d="M2 17c2.5-3 5-3 7.5 0s5 3 7.5 0 3.5-2 5 0"/>',
             title: 'Relâmpago por Cor',
-            desc: 'Limpe 1 cor de onda por vez em cascata super rápida.'
+            desc: 'Limpe 1 cor de onda por vez revelando a pintura em cascata.'
           }
         ];
         quickDefs.forEach((qd) => {
@@ -2990,7 +3312,7 @@ export function startMosaicoPuroApp(): void {
 
         const qArtBar = document.createElement('div');
         qArtBar.className = 'quick-art-bar';
-        qArtBar.innerHTML = `<span class="quick-art-label">Jogar artes 8×8 abaixo em:</span><div class="quick-art-pills"></div>`;
+        qArtBar.innerHTML = `<span class="quick-art-label">Jogar recortes 8×8 abaixo em:</span><div class="quick-art-pills"></div>`;
         const qArtPills = qArtBar.querySelector('.quick-art-pills')!;
         (
           [
@@ -3010,35 +3332,53 @@ export function startMosaicoPuroApp(): void {
           qArtPills.appendChild(p);
         });
         hubScrollEl.appendChild(qArtBar);
+      } else {
+        // 6 DIFFICULTY TIERS BAR: Todos | Iniciante | Aprendiz | Intermediário | Avançado | Profissional | Lendário
+        const tierBar = document.createElement('div');
+        tierBar.className = 'hub-cats';
+        const tierItems: Array<{ id: 'todos' | DifficultyTier; label: string }> = [
+          { id: 'todos', label: 'Todos' },
+          ...DIFFICULTY_TIERS.map((t) => ({ id: t.id, label: t.label }))
+        ];
+        tierItems.forEach((item, ti) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'hub-cat-btn' + (activeHubTier === item.id ? ' active' : '');
+          btn.setAttribute('data-tier', item.id);
+          btn.textContent = item.label;
+          btn.addEventListener('click', () => {
+            AudioFX.unlock();
+            AudioFX.playUiTick(ti);
+            Bridge.hapticTap('light');
+            activeHubTier = item.id;
+            if (item.id !== 'todos') {
+              const firstOfTier = catalog.findIndex((l) => l.tier === item.id);
+              if (firstOfTier >= 0) stageLevelIdx = firstOfTier;
+            }
+            renderHub();
+          });
+          tierBar.appendChild(btn);
+        });
+        hubScrollEl.appendChild(tierBar);
       }
 
-      const cats = ['Todas', 'Campo', 'Água', 'Jardim'];
-      const catBar = document.createElement('div');
-      catBar.className = 'hub-cats';
-      cats.forEach((cat, ci) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'hub-cat-btn' + (activeHubCat === cat ? ' active' : '');
-        btn.textContent = cat;
-        btn.addEventListener('click', () => {
-          AudioFX.unlock();
-          AudioFX.playUiTick(ci);
-          Bridge.hapticTap('light');
-          activeHubCat = cat;
-          renderHub();
-        });
-        catBar.appendChild(btn);
-      });
-      hubScrollEl.appendChild(catBar);
+      const activeTierMeta =
+        activeHubMode !== 'rapida' && activeHubTier !== 'todos'
+          ? DIFFICULTY_TIERS.find((t) => t.id === activeHubTier)
+          : undefined;
 
       const stripHeader = document.createElement('div');
       stripHeader.className = 'strip-label';
       const labelSpan = document.createElement('span');
-      labelSpan.textContent = drawerExpanded ? 'Todas as paisagens' : 'Escolher paisagem';
+      labelSpan.textContent = activeTierMeta
+        ? `${activeTierMeta.label} — ${activeTierMeta.shortDesc}`
+        : drawerExpanded
+          ? 'Todas as obras (Iniciante → Lendário)'
+          : 'Escolher obra por nível';
       const toggleBtn = document.createElement('button');
       toggleBtn.type = 'button';
       toggleBtn.className = 'strip-expand-link';
-      toggleBtn.textContent = drawerExpanded ? 'Ver mesa ↑' : 'Ver todas →';
+      toggleBtn.textContent = drawerExpanded ? 'Ver mesa ↑' : 'Ver grade →';
       toggleBtn.addEventListener('click', () => {
         AudioFX.unlock();
         AudioFX.playUiTick(1);
@@ -3049,19 +3389,20 @@ export function startMosaicoPuroApp(): void {
       stripHeader.appendChild(toggleBtn);
       hubScrollEl.appendChild(stripHeader);
 
+      const useGrid = drawerExpanded || activeHubMode === 'rapida' || activeHubTier !== 'todos';
       const container = document.createElement('div');
-      container.className = drawerExpanded || activeHubMode === 'rapida' ? 'hub-grid' : 'hub-strip';
+      container.className = useGrid ? 'hub-grid' : 'hub-strip';
       catalog.forEach((lvl, i) => {
-        if (activeHubCat === 'Todas' || lvl.category === activeHubCat) {
+        if (activeHubMode === 'rapida' || activeHubTier === 'todos' || lvl.tier === activeHubTier) {
           container.appendChild(createArtCardEl(lvl, i, activeHubMode, false));
         }
       });
       hubScrollEl.appendChild(container);
     } else if (activeHubTab === 'colecoes') {
       const themes = [
-        { cat: 'Campo', title: 'Campo & Sol', sub: 'Paisagens luminosas de ar livre e montanhas.' },
-        { cat: 'Água', title: 'Águas Serenas', sub: 'Lagos dourados, faróis e brisa do mar.' },
-        { cat: 'Jardim', title: 'Jardim Florido', sub: 'Flores delicadas, pontes e cores suaves.' }
+        { cat: 'Água', title: 'Águas & Travessias', sub: 'Falésias esmeralda, faróis costeiros e veleiros.' },
+        { cat: 'Campo', title: 'Horizontes & Montanhas', sub: 'Cânions dourados, dunas ao luar e auroras.' },
+        { cat: 'Jardim', title: 'Santuários & Cidadelas', sub: 'Portais carmesim, cachoeiras e vilas sob o crepúsculo.' }
       ];
       themes.forEach((th) => {
         const indices: number[] = [];
@@ -3097,8 +3438,8 @@ export function startMosaicoPuroApp(): void {
         <h2 class="hub-section-title">${dailyInfo.fullTitle}</h2>
         <p class="hub-section-sub">${
           todayDone
-            ? 'Mosaico de hoje concluído! Parabéns pela constância!'
-            : 'O destaque luminoso de hoje está pronto para você.'
+            ? 'Obra de hoje concluída! Parabéns pela constância!'
+            : 'A obra cinematográfica de hoje está pronta para restauração.'
         }</p>
       `;
       const week = document.createElement('div');
@@ -3107,8 +3448,7 @@ export function startMosaicoPuroApp(): void {
         const isDayDone =
           saveState.dailyHistory.includes(dayItem.iso) || (dayItem.isToday && todayDone);
         const el = document.createElement('div');
-        el.className =
-          'day-dot' + (isDayDone ? ' ok' : dayItem.isToday ? ' today' : '');
+        el.className = 'day-dot' + (isDayDone ? ' ok' : dayItem.isToday ? ' today' : '');
         el.textContent = isDayDone ? '✓' : String(dayItem.dayNum);
         week.appendChild(el);
       });
@@ -3131,7 +3471,7 @@ export function startMosaicoPuroApp(): void {
         empty.className = 'empty-state';
         empty.innerHTML = `
           <h3>Sua galeria ainda está vazia</h3>
-          <p>Escolha um mosaico na Biblioteca e conclua sua primeira arte neste modo para guardá-la aqui.</p>
+          <p>Escolha uma obra na Biblioteca — do nível Iniciante ao Lendário — e conclua sua primeira restauração para guardá-la aqui.</p>
           <button class="btn-main" id="btn-go-bib" type="button">Explorar Biblioteca</button>
         `;
         hubScrollEl.appendChild(empty);
@@ -3184,7 +3524,7 @@ export function startMosaicoPuroApp(): void {
     hubOpen = false;
     liveMesa?.stop();
     hubScreen.classList.add('hidden');
-    loadLevel(idx, forceTornado !== undefined ? forceTornado : firstTime, pm, isDaily);
+    loadLevel(idx, forceTornado !== undefined ? forceTornado : firstTime, pm, isDaily, true);
   }
 
   btnMesaPlay?.addEventListener('click', () => {
@@ -3218,7 +3558,7 @@ export function startMosaicoPuroApp(): void {
       AudioFX.playModeChime(idx);
       Bridge.hapticTap('light');
       activeHubMode = (btn.getAttribute('data-mode') as HubMode) || 'classico';
-      activeHubCat = 'Todas';
+      activeHubTier = 'todos';
       stageLevelIdx = 0;
       if (typeof hubScrollEl.scrollTo === 'function') {
         hubScrollEl.scrollTo({ top: 0, behavior: 'smooth' });
@@ -3288,6 +3628,7 @@ export function startMosaicoPuroApp(): void {
         game.hoverCluster = [];
         AudioFX.suspend();
         liveMesa?.stop();
+        persistInProgress(true);
         Bridge.saveData(saveState, true);
         if (rafId === null) render();
       },
@@ -3312,6 +3653,7 @@ export function startMosaicoPuroApp(): void {
         if (game.selection) {
           clearSelection();
         } else {
+          persistInProgress(true);
           openHub();
         }
         return true;
@@ -3319,6 +3661,11 @@ export function startMosaicoPuroApp(): void {
       if (activeHubTab !== 'biblioteca') {
         activeHubTab = 'biblioteca';
         drawerExpanded = false;
+        renderHub();
+        return true;
+      }
+      if (activeHubTier !== 'todos') {
+        activeHubTier = 'todos';
         renderHub();
         return true;
       }
@@ -3347,7 +3694,7 @@ export function startMosaicoPuroApp(): void {
       }, 80);
     });
 
-    loadLevel(saveState.currentLevel, false, 'classico', false);
+    loadLevel(saveState.currentLevel, false, 'classico', false, true);
     openHub();
     Bridge.gameReady();
 
