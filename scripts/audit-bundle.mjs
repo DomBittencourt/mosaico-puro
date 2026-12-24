@@ -63,6 +63,11 @@ if (escapePreventDefaults.length > 0) {
   console.error('FAIL: preventDefault near Escape detected:', escapePreventDefaults);
   failed = true;
 }
+const leakedDevFiles = files.filter((f) => /dev-studio/i.test(path.basename(f)));
+if (leakedDevFiles.length > 0) {
+  console.error('FAIL: Dev-only studio leaked into public dist/:', leakedDevFiles);
+  failed = true;
+}
 
 if (failed) process.exit(1);
-console.log('PASS: 100% Offline Bundle, < 2 MiB, Zero External Requests, Escape Safe.');
+console.log('PASS: 100% Offline Bundle, < 2 MiB, Zero External Requests, Escape Safe, Dev Studio Isolated.');

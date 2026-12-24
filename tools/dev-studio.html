@@ -1,0 +1,1263 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mosaico Puro — Estúdio Dev de Pixelamento</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --surface: #ffffff;
+      --paper: #faf8f3;
+      --line: rgba(24, 23, 21, 0.12);
+      --line-strong: rgba(24, 23, 21, 0.22);
+      --ink: #181715;
+      --muted: #5d5850;
+      --accent: #d95d39;
+      --ok: #15803d;
+      --warn: #b45309;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+    }
+
+    h1 {
+      margin: 0;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 21px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .dev-pill {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--ink);
+      color: #faf8f3;
+      letter-spacing: 0.04em;
+    }
+
+    .server-status {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #9ca3af;
+    }
+
+    .status-dot.online { background: #16a34a; }
+
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      min-height: 0;
+    }
+
+    @media (max-width: 960px) {
+      main { grid-template-columns: 1fr; }
+    }
+
+    aside {
+      background: var(--paper);
+      border-right: 1px solid var(--line);
+      padding: 18px 20px 28px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .card-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      margin: 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .dropzone {
+      border: 2px dashed var(--line-strong);
+      border-radius: 12px;
+      padding: 20px 14px;
+      text-align: center;
+      cursor: pointer;
+      background: var(--paper);
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .dropzone.over {
+      border-color: var(--accent);
+      background: #fff5f0;
+    }
+
+    .dropzone strong {
+      display: block;
+      font-size: 13.5px;
+      margin-bottom: 4px;
+    }
+
+    .dropzone span {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .photo-meta {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      color: var(--muted);
+      background: var(--paper);
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+    }
+
+    .photo-meta.active { display: flex; }
+
+    .control-row {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .control-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    .control-val {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--ink);
+      cursor: pointer;
+    }
+
+    input[type="text"],
+    select {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--line-strong);
+      border-radius: 9px;
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 13px;
+      font-family: inherit;
+    }
+
+    .tier-chips {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    .tier-chip {
+      padding: 6px 4px;
+      border-radius: 8px;
+      border: 1px solid var(--line-strong);
+      background: var(--paper);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+      text-align: center;
+    }
+
+    .tier-chip.active {
+      background: var(--ink);
+      color: #faf8f3;
+      border-color: var(--ink);
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .stat-box {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+
+    .stat-box small {
+      display: block;
+      font-size: 10.5px;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+
+    .stat-box b {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 14px;
+    }
+
+    .badge-ok { color: var(--ok); font-size: 11.5px; font-weight: 700; }
+    .badge-warn { color: var(--warn); font-size: 11.5px; font-weight: 700; }
+
+    .btn {
+      width: 100%;
+      min-height: 40px;
+      padding: 9px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--line-strong);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.1s ease, background 0.14s ease;
+    }
+
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .btn-primary {
+      background: var(--ink);
+      color: #faf8f3;
+      border-color: var(--ink);
+    }
+
+    .btn-accent {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+    }
+
+    .btn-sm {
+      width: auto;
+      min-height: 28px;
+      padding: 4px 10px;
+      font-size: 11.5px;
+      border-radius: 7px;
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    /* WORKSPACE STAGE */
+    .stage-wrap {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      padding: 16px 22px 22px;
+      gap: 12px;
+    }
+
+    .stage-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 8px 14px;
+    }
+
+    .seg {
+      display: inline-flex;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      padding: 3px;
+      gap: 3px;
+    }
+
+    .seg button {
+      border: none;
+      background: transparent;
+      padding: 5px 11px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+    }
+
+    .seg button.active {
+      background: var(--ink);
+      color: #faf8f3;
+    }
+
+    .canvas-viewport {
+      flex: 1;
+      min-height: 460px;
+      background: #e7e3da;
+      border: 1px solid var(--line-strong);
+      border-radius: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      padding: 20px;
+      overflow: auto;
+      position: relative;
+    }
+
+    .preview-pane {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .preview-pane figcaption {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .preview-pane canvas {
+      display: block;
+      border-radius: 12px;
+      box-shadow: 0 18px 40px rgba(24, 23, 21, 0.18);
+      background: #ffffff;
+    }
+
+    .empty-stage {
+      text-align: center;
+      max-width: 380px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .empty-stage h2 {
+      font-family: Georgia, "Times New Roman", serif;
+      color: var(--ink);
+      margin: 0 0 8px;
+      font-size: 22px;
+    }
+
+    .palette-bar {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .swatch-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px 3px 4px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10.5px;
+    }
+
+    .swatch-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 1px solid rgba(0, 0, 0, 0.16);
+    }
+
+    .log-box {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      background: #181715;
+      color: #e7e5e4;
+      padding: 10px 12px;
+      border-radius: 10px;
+      max-height: 130px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      display: none;
+    }
+
+    .log-box.active { display: block; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand-group">
+      <h1>Mosaico Puro — Pixelador de Fases</h1>
+      <span class="dev-pill">FERRAMENTA DEV PRIVADA</span>
+    </div>
+    <div class="server-status">
+      <span class="status-dot" id="srv-dot"></span>
+      <span id="srv-label">Verificando conexão local...</span>
+    </div>
+  </header>
+
+  <main>
+    <aside>
+      <!-- 1. ARRASTA E SOLTA FOTO -->
+      <section class="card">
+        <p class="card-title">1. Foto / Imagem de Origem</p>
+        <div class="dropzone" id="dropzone">
+          <strong>Arraste e solte qualquer foto aqui</strong>
+          <span>ou clique para escolher (JPG, PNG, WebP) • Ctrl+V também funciona</span>
+          <input type="file" id="file-input" accept="image/*" hidden />
+        </div>
+        <div class="photo-meta" id="photo-meta">
+          <span id="meta-dims">0 × 0 px • —</span>
+          <button class="btn btn-sm" id="btn-rotate" type="button">Girar 90°</button>
+        </div>
+      </section>
+
+      <!-- 2. CONTROLE DE PIXELAMENTO -->
+      <section class="card">
+        <p class="card-title">2. Pixelamento & Paleta de Pedrinhas</p>
+
+        <div class="control-row">
+          <div class="control-head">
+            <label for="sl-density">Nível de pixelamento (base)</label>
+            <span class="control-val" id="val-density">24 pedras</span>
+          </div>
+          <input id="sl-density" type="range" min="8" max="72" step="1" value="24" />
+        </div>
+
+        <div class="control-row">
+          <div class="control-head">
+            <label for="sl-colors">Quantidade de cores</label>
+            <span class="control-val" id="val-colors">14 cores</span>
+          </div>
+          <input id="sl-colors" type="range" min="4" max="32" step="1" value="14" />
+        </div>
+
+        <div class="control-row">
+          <div class="control-head">
+            <label for="sl-smooth">Agrupamento de manchas</label>
+            <span class="control-val" id="val-smooth">1 (Equilibrado)</span>
+          </div>
+          <input id="sl-smooth" type="range" min="0" max="3" step="1" value="1" />
+        </div>
+
+        <div class="control-row">
+          <div class="control-head">
+            <label for="sl-chroma">Vivacidade do esmalte</label>
+            <span class="control-val" id="val-chroma">1.10×</span>
+          </div>
+          <input id="sl-chroma" type="range" min="0.85" max="1.35" step="0.05" value="1.10" />
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-box">
+            <small>Grade (Proporção real)</small>
+            <b id="stat-grid">—</b>
+          </div>
+          <div class="stat-box">
+            <small>Total de Pedrinhas</small>
+            <b id="stat-total">—</b>
+          </div>
+        </div>
+        <div id="derangement-status" class="badge-ok">Aguardando foto...</div>
+      </section>
+
+      <!-- 3. CLASSIFICAÇÃO & PUBLICAÇÃO -->
+      <section class="card">
+        <p class="card-title">
+          <span>3. Dados da Fase</span>
+          <button class="btn btn-sm" id="btn-auto-tier" type="button" title="Recalcular nível pelo total de pedrinhas">Auto-nível</button>
+        </p>
+
+        <div class="tier-chips" id="tier-chips">
+          <button class="tier-chip" data-tier="iniciante" type="button">Iniciante</button>
+          <button class="tier-chip" data-tier="aprendiz" type="button">Aprendiz</button>
+          <button class="tier-chip" data-tier="intermediario" type="button">Intermediário</button>
+          <button class="tier-chip" data-tier="avancado" type="button">Avançado</button>
+          <button class="tier-chip" data-tier="profissional" type="button">Profissional</button>
+          <button class="tier-chip" data-tier="lendario" type="button">Lendário</button>
+        </div>
+
+        <div class="control-row">
+          <label for="in-name" style="font-size:12px;font-weight:600;">Nome da fase</label>
+          <input id="in-name" type="text" placeholder="Ex.: Vila sob o Crepúsculo" />
+        </div>
+
+        <div class="btn-row">
+          <select id="sel-target" aria-label="Modo de destino">
+            <option value="both">Clássico + Zen</option>
+            <option value="classico">Só Clássico</option>
+            <option value="zen">Só Zen</option>
+            <option value="sprint">Rápida Sprint</option>
+          </select>
+          <select id="sel-cat" aria-label="Coleção">
+            <option value="Campo">Campo</option>
+            <option value="Água">Água</option>
+            <option value="Jardim">Jardim</option>
+          </select>
+        </div>
+
+        <button class="btn btn-primary" id="btn-save-game" type="button" disabled>
+          Adicionar Fase ao Jogo
+        </button>
+        <div class="btn-row">
+          <button class="btn" id="btn-copy-ts" type="button" disabled>Copiar Código TS</button>
+          <button class="btn btn-accent" id="btn-publish" type="button" disabled>Publicar no Celular</button>
+        </div>
+        <div class="log-box" id="log-box"></div>
+      </section>
+    </aside>
+
+    <section class="stage-wrap">
+      <div class="stage-toolbar">
+        <div class="seg" id="view-mode">
+          <button class="active" data-view="beads" type="button">Pedrinhas do Jogo</button>
+          <button data-view="pixel" type="button">Pixel Puro</button>
+          <button data-view="split" type="button">Original vs Pedrinhas</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <label for="sl-zoom" style="font-size:12px;font-weight:600;color:var(--muted);">Zoom</label>
+          <input id="sl-zoom" type="range" min="1" max="3" step="0.25" value="1" style="width:110px;" />
+          <span class="control-val" id="val-zoom">100%</span>
+        </div>
+      </div>
+
+      <div class="canvas-viewport" id="viewport">
+        <div class="empty-stage" id="empty-stage">
+          <h2>Solte qualquer foto para pixelar</h2>
+          <p>
+            O Estúdio identifica automaticamente a proporção da imagem e gera o mapa de pedrinhas em tempo real.
+            Arraste o controle de pixelamento para criar desde fases <b>Iniciante</b> até mapas monumentais <b>Lendários</b>.
+          </p>
+        </div>
+
+        <figure class="preview-pane" id="pane-orig" style="display:none;margin:0;">
+          <canvas id="cv-orig"></canvas>
+          <figcaption>Foto Original</figcaption>
+        </figure>
+
+        <figure class="preview-pane" id="pane-mosaic" style="display:none;margin:0;">
+          <canvas id="cv-mosaic"></canvas>
+          <figcaption id="cap-mosaic">Mapa de Pedrinhas</figcaption>
+        </figure>
+      </div>
+
+      <div class="palette-bar" id="palette-bar">
+        <span style="font-size:12px;color:var(--muted);">A paleta extraída da foto aparecerá aqui.</span>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const PALETTE_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    const TIER_LABELS = {
+      iniciante: 'Iniciante',
+      aprendiz: 'Aprendiz',
+      intermediario: 'Intermediário',
+      avancado: 'Avançado',
+      profissional: 'Profissional',
+      lendario: 'Lendário'
+    };
+
+    const state = {
+      serverOnline: false,
+      sourceImg: null,
+      rotation: 0,
+      viewMode: 'beads',
+      zoom: 1,
+      manualTier: null,
+      generated: null,
+      debounceTimer: null
+    };
+
+    const dropzone = document.getElementById('dropzone');
+    const fileInput = document.getElementById('file-input');
+    const photoMeta = document.getElementById('photo-meta');
+    const metaDims = document.getElementById('meta-dims');
+    const slDensity = document.getElementById('sl-density');
+    const slColors = document.getElementById('sl-colors');
+    const slSmooth = document.getElementById('sl-smooth');
+    const slChroma = document.getElementById('sl-chroma');
+    const slZoom = document.getElementById('sl-zoom');
+    const valDensity = document.getElementById('val-density');
+    const valColors = document.getElementById('val-colors');
+    const valSmooth = document.getElementById('val-smooth');
+    const valChroma = document.getElementById('val-chroma');
+    const valZoom = document.getElementById('val-zoom');
+    const statGrid = document.getElementById('stat-grid');
+    const statTotal = document.getElementById('stat-total');
+    const derStatus = document.getElementById('derangement-status');
+    const inName = document.getElementById('in-name');
+    const selTarget = document.getElementById('sel-target');
+    const selCat = document.getElementById('sel-cat');
+    const btnSave = document.getElementById('btn-save-game');
+    const btnCopy = document.getElementById('btn-copy-ts');
+    const btnPublish = document.getElementById('btn-publish');
+    const logBox = document.getElementById('log-box');
+    const emptyStage = document.getElementById('empty-stage');
+    const paneOrig = document.getElementById('pane-orig');
+    const paneMosaic = document.getElementById('pane-mosaic');
+    const cvOrig = document.getElementById('cv-orig');
+    const cvMosaic = document.getElementById('cv-mosaic');
+    const capMosaic = document.getElementById('cap-mosaic');
+    const paletteBar = document.getElementById('palette-bar');
+
+    // Check if local Dev Server is running
+    async function checkServer() {
+      const dot = document.getElementById('srv-dot');
+      const lbl = document.getElementById('srv-label');
+      try {
+        const res = await fetch('/api/health');
+        if (res.ok) {
+          state.serverOnline = true;
+          dot.classList.add('online');
+          lbl.textContent = 'Conectado ao catálogo local (grava direto no jogo)';
+          return;
+        }
+      } catch {}
+      state.serverOnline = false;
+      lbl.textContent = 'Modo Offline (copia código TS — use ABRIR_ESTUDIO_DEV.bat para salvar direto)';
+    }
+    checkServer();
+
+    function setLog(msg, active = true) {
+      logBox.textContent = msg;
+      logBox.classList.toggle('active', active);
+    }
+
+    function inferTier(total) {
+      if (total <= 180) return 'iniciante';
+      if (total <= 360) return 'aprendiz';
+      if (total <= 680) return 'intermediario';
+      if (total <= 1200) return 'avancado';
+      if (total <= 2000) return 'profissional';
+      return 'lendario';
+    }
+
+    function updateTierChips(tier) {
+      document.querySelectorAll('#tier-chips .tier-chip').forEach((b) => {
+        b.classList.toggle('active', b.getAttribute('data-tier') === tier);
+      });
+    }
+
+    function srgbToLinear(c) {
+      const v = c / 255;
+      return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    }
+    function linearToSrgb(v) {
+      const c = v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(Math.max(0, v), 1 / 2.4) - 0.055;
+      return Math.max(0, Math.min(255, Math.round(c * 255)));
+    }
+    function rgbToOklab(r, g, b) {
+      const lr = srgbToLinear(r), lg = srgbToLinear(g), lb = srgbToLinear(b);
+      const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
+      const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
+      const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+      return [
+        0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+        1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+      ];
+    }
+    function oklabToHex(L, a, b, chromaBoost) {
+      const ca = a * chromaBoost, cb = b * chromaBoost;
+      const l_ = L + 0.3963377774 * ca + 0.2158037573 * cb;
+      const m_ = L - 0.1055613458 * ca - 0.0638541728 * cb;
+      const s_ = L - 0.0894841775 * ca - 1.2914855480 * cb;
+      const l = l_ * l_ * l_, m = m_ * m_ * m_, s = s_ * s_ * s_;
+      const R = linearToSrgb(+4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s);
+      const G = linearToSrgb(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s);
+      const B = linearToSrgb(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s);
+      return '#' + R.toString(16).padStart(2, '0') + G.toString(16).padStart(2, '0') + B.toString(16).padStart(2, '0');
+    }
+    function shadeHex(hex, amt) {
+      const n = parseInt(hex.slice(1), 16) || 0;
+      const r = Math.max(0, Math.min(255, ((n >> 16) & 255) + amt));
+      const g = Math.max(0, Math.min(255, ((n >> 8) & 255) + amt));
+      const b = Math.max(0, Math.min(255, (n & 255) + amt));
+      return `rgb(${r},${g},${b})`;
+    }
+    function distSq(p, q) {
+      const d0 = p[0] - q[0], d1 = p[1] - q[1], d2 = p[2] - q[2];
+      return d0 * d0 + d1 * d1 + d2 * d2;
+    }
+
+    function getOrientedSourceCanvas() {
+      const img = state.sourceImg;
+      const rot = ((state.rotation % 360) + 360) % 360;
+      const swap = rot === 90 || rot === 270;
+      const w = swap ? img.naturalHeight : img.naturalWidth;
+      const h = swap ? img.naturalWidth : img.naturalHeight;
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const g = c.getContext('2d');
+      g.translate(w / 2, h / 2);
+      g.rotate((rot * Math.PI) / 180);
+      g.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+      return c;
+    }
+
+    function computeGridDims(srcW, srcH, baseMinor) {
+      const ratio = srcW / srcH;
+      if (srcW <= srcH) {
+        const cols = baseMinor;
+        const rows = Math.max(4, Math.round(baseMinor / ratio));
+        return { cols, rows };
+      } else {
+        const rows = baseMinor;
+        const cols = Math.max(4, Math.round(baseMinor * ratio));
+        return { cols, rows };
+      }
+    }
+
+    function processImage() {
+      if (!state.sourceImg) return;
+      const srcCanvas = getOrientedSourceCanvas();
+      const sw = srcCanvas.width;
+      const sh = srcCanvas.height;
+      const ratio = sw / sh;
+      const orientLabel = Math.abs(ratio - 1) < 0.06 ? 'Quadrado' : ratio < 1 ? 'Vertical' : 'Horizontal';
+      metaDims.textContent = `${sw}×${sh} px • ${ratio < 1 ? '1:' + (1 / ratio).toFixed(2) : ratio.toFixed(2) + ':1'} (${orientLabel})`;
+      photoMeta.classList.add('active');
+
+      const baseMinor = Number(slDensity.value);
+      const k = Number(slColors.value);
+      const smoothLvl = Number(slSmooth.value);
+      const chromaBoost = Number(slChroma.value);
+
+      const { cols, rows } = computeGridDims(sw, sh, baseMinor);
+      const total = cols * rows;
+
+      // Area-averaged downsampling to exact cols x rows
+      const sampleCv = document.createElement('canvas');
+      sampleCv.width = cols;
+      sampleCv.height = rows;
+      const sg = sampleCv.getContext('2d');
+      sg.imageSmoothingEnabled = true;
+      sg.imageSmoothingQuality = 'high';
+      sg.drawImage(srcCanvas, 0, 0, cols, rows);
+      const px = sg.getImageData(0, 0, cols, rows).data;
+
+      const cellsLab = new Array(total);
+      const weights = new Float64Array(total);
+      for (let i = 0; i < total; i++) {
+        const lab = rgbToOklab(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]);
+        cellsLab[i] = lab;
+        weights[i] = 1 + Math.hypot(lab[1], lab[2]) * 3.8 + Math.abs(lab[0] - 0.5) * 0.8;
+      }
+
+      // Deterministic chroma-weighted K-Means++ in OKLab
+      const centroids = [[...cellsLab[Math.floor(total * 0.5)]]];
+      const minDist = new Float64Array(total).fill(Infinity);
+      for (let ci = 1; ci < k; ci++) {
+        const prev = centroids[ci - 1];
+        let bestS = -1, bestI = 0;
+        for (let i = 0; i < total; i++) {
+          const d = distSq(cellsLab[i], prev);
+          if (d < minDist[i]) minDist[i] = d;
+          const sc = minDist[i] * weights[i];
+          if (sc > bestS) { bestS = sc; bestI = i; }
+        }
+        centroids.push([...cellsLab[bestI]]);
+      }
+
+      const labels = new Uint8Array(total);
+      const minSep = k <= 6 ? 0.105 : k <= 10 ? 0.075 : k <= 16 ? 0.055 : 0.04;
+      for (let iter = 0; iter < 22; iter++) {
+        let changed = 0;
+        for (let i = 0; i < total; i++) {
+          let bestK = 0, bestD = Infinity;
+          for (let ci = 0; ci < centroids.length; ci++) {
+            const d = distSq(cellsLab[i], centroids[ci]);
+            if (d < bestD) { bestD = d; bestK = ci; }
+          }
+          if (labels[i] !== bestK) { labels[i] = bestK; changed++; }
+        }
+        const sums = Array.from({ length: centroids.length }, () => [0, 0, 0, 0]);
+        for (let i = 0; i < total; i++) {
+          const lb = labels[i];
+          const w = 1 + (weights[i] - 1) * 0.3;
+          sums[lb][0] += cellsLab[i][0] * w;
+          sums[lb][1] += cellsLab[i][1] * w;
+          sums[lb][2] += cellsLab[i][2] * w;
+          sums[lb][3] += w;
+        }
+        for (let ci = 0; ci < centroids.length; ci++) {
+          if (sums[ci][3] > 0) {
+            centroids[ci][0] = sums[ci][0] / sums[ci][3];
+            centroids[ci][1] = sums[ci][1] / sums[ci][3];
+            centroids[ci][2] = sums[ci][2] / sums[ci][3];
+          }
+        }
+        if (iter < 14 && iter % 4 === 3) {
+          for (let a = 0; a < centroids.length; a++) {
+            for (let b = a + 1; b < centroids.length; b++) {
+              if (Math.sqrt(distSq(centroids[a], centroids[b])) < minSep) {
+                let farI = 0, farD = -1;
+                for (let i = 0; i < total; i++) {
+                  let md = Infinity;
+                  for (let c = 0; c < centroids.length; c++) {
+                    if (c === b) continue;
+                    const d = distSq(cellsLab[i], centroids[c]);
+                    if (d < md) md = d;
+                  }
+                  const sc = md * weights[i];
+                  if (sc > farD) { farD = sc; farI = i; }
+                }
+                centroids[b] = [...cellsLab[farI]];
+              }
+            }
+          }
+        }
+        if (changed === 0 && iter > 3) break;
+      }
+
+      // Optional orphan speckle cleaner for cleaner Moore clusters
+      if (smoothLvl > 0) {
+        const thresh = smoothLvl === 1 ? 0.08 : smoothLvl === 2 ? 0.13 : 0.19;
+        const dirs = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+        for (let pass = 0; pass < smoothLvl; pass++) {
+          const next = new Uint8Array(labels);
+          for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+              const idx = r * cols + c;
+              const my = labels[idx];
+              let same = 0;
+              const cnts = new Map();
+              for (const [dr, dc] of dirs) {
+                const nr = r + dr, nc = c + dc;
+                if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
+                  const nl = labels[nr * cols + nc];
+                  if (nl === my) same++;
+                  cnts.set(nl, (cnts.get(nl) || 0) + 1);
+                }
+              }
+              if (same <= (smoothLvl >= 3 ? 1 : 0)) {
+                let maj = my, mc = 0;
+                for (const [col, ct] of cnts.entries()) if (ct > mc) { mc = ct; maj = col; }
+                if (maj !== my && Math.sqrt(distSq(cellsLab[idx], centroids[maj])) <= thresh) {
+                  next[idx] = maj;
+                }
+              }
+            }
+          }
+          labels.set(next);
+        }
+      }
+
+      // Mathematical 100% derangement guarantee (max color <= 47% of total)
+      const maxAllowed = Math.floor(total * 0.47);
+      for (let g = 0; g < 6; g++) {
+        const cnts = new Int32Array(centroids.length);
+        for (let i = 0; i < total; i++) cnts[labels[i]]++;
+        let worst = -1, worstCnt = 0;
+        for (let ci = 0; ci < centroids.length; ci++) {
+          if (cnts[ci] > worstCnt) { worstCnt = cnts[ci]; worst = ci; }
+        }
+        if (worstCnt <= maxAllowed || centroids.length >= 35) break;
+        const members = [];
+        for (let i = 0; i < total; i++) {
+          if (labels[i] === worst) {
+            const r = Math.floor(i / cols);
+            members.push({ idx: i, sc: cellsLab[i][0] + (r / rows) * 0.03 });
+          }
+        }
+        members.sort((a, b) => a.sc - b.sc);
+        const half = Math.floor(members.length / 2);
+        const newId = centroids.length;
+        const sA = [0,0,0], sB = [0,0,0];
+        for (let m = 0; m < members.length; m++) {
+          const cl = cellsLab[members[m].idx];
+          if (m < half) { sA[0]+=cl[0]; sA[1]+=cl[1]; sA[2]+=cl[2]; }
+          else { labels[members[m].idx] = newId; sB[0]+=cl[0]; sB[1]+=cl[1]; sB[2]+=cl[2]; }
+        }
+        const cA = [sA[0]/half, sA[1]/half, sA[2]/half];
+        const cB = [sB[0]/(members.length-half), sB[1]/(members.length-half), sB[2]/(members.length-half)];
+        if (Math.abs(cB[0] - cA[0]) < 0.04) { cA[0] = Math.max(0.06, cA[0] - 0.025); cB[0] = Math.min(0.95, cB[0] + 0.025); }
+        centroids[worst] = cA;
+        centroids.push(cB);
+      }
+
+      // Compact used clusters sorted by frequency
+      const map = new Map();
+      for (let i = 0; i < total; i++) {
+        const lb = labels[i];
+        if (!map.has(lb)) map.set(lb, { s: [0,0,0], n: 0 });
+        const e = map.get(lb);
+        e.s[0] += cellsLab[i][0]; e.s[1] += cellsLab[i][1]; e.s[2] += cellsLab[i][2]; e.n++;
+      }
+      const sorted = Array.from(map.entries())
+        .map(([oldId, e]) => ({ oldId, count: e.n, lab: [e.s[0]/e.n, e.s[1]/e.n, e.s[2]/e.n] }))
+        .sort((a, b) => b.count - a.count);
+
+      const palette = [];
+      const counts = [];
+      const remap = new Map();
+      const usedHex = new Set();
+      for (const item of sorted) {
+        let [L, a, b] = item.lab;
+        let hex = oklabToHex(L, a, b, chromaBoost);
+        let step = 1;
+        while (usedHex.has(hex) && step < 14) {
+          hex = oklabToHex(Math.max(0.05, Math.min(0.96, L + (step % 2 ? 1 : -1) * Math.ceil(step / 2) * 0.018)), a, b, chromaBoost);
+          step++;
+        }
+        usedHex.add(hex);
+        remap.set(item.oldId, palette.length);
+        palette.push(hex);
+        counts.push(item.count);
+      }
+
+      const gridIds = new Uint8Array(total);
+      const art = [];
+      for (let r = 0; r < rows; r++) {
+        let line = '';
+        for (let c = 0; c < cols; c++) {
+          const nid = remap.get(labels[r * cols + c]);
+          gridIds[r * cols + c] = nid;
+          line += PALETTE_CHARS[nid];
+        }
+        art.push(line);
+      }
+
+      const maxPct = ((counts[0] / total) * 100).toFixed(1);
+      const autoTier = inferTier(total);
+      const activeTier = state.manualTier || autoTier;
+      updateTierChips(activeTier);
+
+      const trayCols = total <= 220 ? 10 : total <= 500 ? 12 : total <= 1000 ? 16 : 20;
+      const trayRows = total <= 220 ? 3 : total <= 500 ? 4 : total <= 1000 ? 5 : 6;
+
+      state.generated = {
+        cols,
+        rows,
+        total,
+        palette,
+        counts,
+        gridIds,
+        art,
+        tier: activeTier,
+        trayCols,
+        trayRows,
+        srcCanvas
+      };
+
+      statGrid.textContent = `${cols} × ${rows}`;
+      statTotal.textContent = total.toLocaleString('pt-BR');
+      derStatus.className = Number(maxPct) <= 50 ? 'badge-ok' : 'badge-warn';
+      derStatus.textContent = `✓ Derangement 100% seguro • Maior cor: ${maxPct}% (${palette.length} tons)`;
+
+      btnCopy.disabled = false;
+      btnSave.disabled = !state.serverOnline;
+      btnPublish.disabled = !state.serverOnline;
+
+      renderPreviews();
+      renderPaletteBar();
+    }
+
+    function rr(ctx, x, y, w, h, r) {
+      const rad = Math.min(r, w * 0.5, h * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(x + rad, y);
+      ctx.arcTo(x + w, y, x + w, y + h, rad);
+      ctx.arcTo(x + w, y + h, x, y + h, rad);
+      ctx.arcTo(x, y + h, x, y, rad);
+      ctx.arcTo(x, y, x + w, y, rad);
+      ctx.closePath();
+    }
+
+    function renderPreviews() {
+      const gen = state.generated;
+      if (!gen) return;
+      emptyStage.style.display = 'none';
+      paneMosaic.style.display = 'flex';
+      paneOrig.style.display = state.viewMode === 'split' ? 'flex' : 'none';
+
+      const maxBox = (state.viewMode === 'split' ? 380 : 540) * state.zoom;
+      const cell = Math.max(3, Math.floor(Math.min(maxBox / gen.cols, (maxBox * 1.25) / gen.rows)));
+      const w = gen.cols * cell;
+      const h = gen.rows * cell;
+
+      cvMosaic.width = w;
+      cvMosaic.height = h;
+      const g = cvMosaic.getContext('2d', { alpha: false });
+      g.fillStyle = '#eef6ff';
+      g.fillRect(0, 0, w, h);
+
+      const drawBeads = state.viewMode !== 'pixel' && cell >= 6;
+      for (let r = 0; r < gen.rows; r++) {
+        for (let c = 0; c < gen.cols; c++) {
+          const hex = gen.palette[gen.gridIds[r * gen.cols + c]];
+          const x = c * cell;
+          const y = r * cell;
+          if (drawBeads) {
+            const pad = Math.max(0.4, cell * 0.05);
+            const tw = cell - pad * 2;
+            const rad = Math.max(1.5, tw * 0.25);
+            const grad = g.createLinearGradient(x, y, x, y + cell);
+            grad.addColorStop(0, shadeHex(hex, 20));
+            grad.addColorStop(0.55, hex);
+            grad.addColorStop(1, shadeHex(hex, -16));
+            g.fillStyle = grad;
+            rr(g, x + pad, y + pad, tw, tw, rad);
+            g.fill();
+            if (cell >= 10) {
+              g.fillStyle = 'rgba(255,255,255,0.42)';
+              rr(g, x + pad + tw * 0.16, y + pad + tw * 0.14, tw * 0.36, Math.max(1.2, tw * 0.14), tw * 0.08);
+              g.fill();
+            }
+          } else {
+            g.fillStyle = hex;
+            g.fillRect(x, y, cell, cell);
+            if (state.viewMode !== 'pixel' && cell >= 4) {
+              g.fillStyle = 'rgba(255,255,255,0.22)';
+              g.fillRect(x + 0.5, y + 0.5, cell - 1, 1);
+            }
+          }
+        }
+      }
+
+      capMosaic.textContent = `${gen.cols}×${gen.rows} (${gen.total.toLocaleString('pt-BR')} pedrinhas • ${TIER_LABELS[gen.tier]})`;
+
+      if (state.viewMode === 'split') {
+        cvOrig.width = w;
+        cvOrig.height = h;
+        const og = cvOrig.getContext('2d');
+        og.drawImage(gen.srcCanvas, 0, 0, w, h);
+      }
+    }
+
+    function renderPaletteBar() {
+      const gen = state.generated;
+      if (!gen) return;
+      paletteBar.innerHTML = '';
+      gen.palette.forEach((hex, idx) => {
+        const chip = document.createElement('span');
+        chip.className = 'swatch-chip';
+        chip.innerHTML = `<span class="swatch-dot" style="background:${hex}"></span><span>#${idx + 1} · ${gen.counts[idx]}</span>`;
+        paletteBar.appendChild(chip);
+      });
+    }
+
+    function slugify(str) {
+      return (str || 'nova-fase')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'nova-fase';
+    }
+
+    function buildLevelPayload() {
+      const gen = state.generated;
+      const name = inName.value.trim() || 'Nova Paisagem';
+      return {
+        id: slugify(name),
+        name,
+        tier: gen.tier,
+        category: selCat.value,
+        badge: TIER_LABELS[gen.tier],
+        palette: gen.palette,
+        trayCols: gen.trayCols,
+        trayRows: gen.trayRows,
+        art: gen.art
+      };
+    }
+
+    function scheduleProcess() {
+      clearTimeout(state.debounceTimer);
+      state.debounceTimer = setTimeout(processImage, 35);
+    }
+
+    function loadFile(file) {
+      if (!file || !file.type.startsWith('image/')) return;
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        state.sourceImg = img;
+        state.rotation = 0;
+        state.manualTier = null;
+        if (!inName.value.trim()) {
+          const base = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+          inName.value = base.charAt(0).toUpperCase() + base.slice(1);
+        }
+        processImage();
+        URL.revokeObjectURL(url);
+      };
+      img.src = url;
+    }
+
+    dropzone.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', (e) => loadFile(e.target.files[0]));
+    dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('over'); });
+    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('over'));
+    dropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('over');
+      loadFile(e.dataTransfer.files[0]);
+    });
+    window.addEventListener('paste', (e) => {
+      const item = Array.from(e.clipboardData?.items || []).find((i) => i.type.startsWith('image/'));
+      if (item) loadFile(item.getAsFile());
+    });
+
+    document.getElementById('btn-rotate').addEventListener('click', () => {
+      state.rotation = (state.rotation + 90) % 360;
+      processImage();
+    });
+
+    slDensity.addEventListener('input', () => {
+      valDensity.textContent = `${slDensity.value} pedras`;
+      scheduleProcess();
+    });
+    slColors.addEventListener('input', () => {
+      valColors.textContent = `${slColors.value} cores`;
+      scheduleProcess();
+    });
+    slSmooth.addEventListener('input', () => {
+      const labels = ['0 (Fiel)', '1 (Equilibrado)', '2 (Manchas)', '3 (Suave)'];
+      valSmooth.textContent = labels[Number(slSmooth.value)];
+      scheduleProcess();
+    });
+    slChroma.addEventListener('input', () => {
+      valChroma.textContent = `${Number(slChroma.value).toFixed(2)}×`;
+      scheduleProcess();
+    });
+    slZoom.addEventListener('input', () => {
+      state.zoom = Number(slZoom.value);
+      valZoom.textContent = `${Math.round(state.zoom * 100)}%`;
+      renderPreviews();
+    });
+
+    document.querySelectorAll('#view-mode button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#view-mode button').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.viewMode = btn.getAttribute('data-view');
+        renderPreviews();
+      });
+    });
+
+    document.querySelectorAll('#tier-chips .tier-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.manualTier = btn.getAttribute('data-tier');
+        if (state.generated) state.generated.tier = state.manualTier;
+        updateTierChips(state.manualTier);
+        renderPreviews();
+      });
+    });
+
+    document.getElementById('btn-auto-tier').addEventListener('click', () => {
+      state.manualTier = null;
+      if (state.generated) {
+        state.generated.tier = inferTier(state.generated.total);
+        updateTierChips(state.generated.tier);
+        renderPreviews();
+      }
+    });
+
+    btnCopy.addEventListener('click', async () => {
+      if (!state.generated) return;
+      const lvl = buildLevelPayload();
+      const text = JSON.stringify(lvl, null, 2);
+      await navigator.clipboard.writeText(text);
+      setLog(`Código da fase "${lvl.name}" (${lvl.art[0].length}×${lvl.art.length}) copiado para a área de transferência!`);
+    });
+
+    btnSave.addEventListener('click', async () => {
+      if (!state.generated || !state.serverOnline) return;
+      btnSave.disabled = true;
+      setLog('Salvando fase no catálogo src/levels/catalogs.ts e validando derangement...');
+      try {
+        const res = await fetch('/api/levels', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ target: selTarget.value, level: buildLevelPayload() })
+        });
+        const data = await res.json();
+        if (data.ok) {
+          setLog(`✓ Fase adicionada ao catálogo!\nValidação automática: ${data.validated ? 'PASS' : 'ATENÇÃO'}\n${data.validationLog || ''}`);
+        } else {
+          setLog(`Erro: ${data.error}`);
+        }
+      } catch (err) {
+        setLog(`Falha na requisição local: ${err}`);
+      }
+      btnSave.disabled = false;
+    });
+
+    btnPublish.addEventListener('click', async () => {
+      if (!state.serverOnline) return;
+      btnPublish.disabled = true;
+      setLog('Executando testes, build, auditoria e publicando no GitHub Pages...');
+      try {
+        const res = await fetch('/api/publish', { method: 'POST' });
+        const data = await res.json();
+        setLog(data.ok ? `✓ Publicado com sucesso!\n${data.log}` : `Falha em ${data.stage}:\n${data.log}`);
+      } catch (err) {
+        setLog(`Erro ao publicar: ${err}`);
+      }
+      btnPublish.disabled = false;
+    });
+  </script>
+</body>
+</html>

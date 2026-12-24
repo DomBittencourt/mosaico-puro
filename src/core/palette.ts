@@ -1,9 +1,8 @@
-import type { LevelDef } from './types';
+import type { DifficultyTier, LevelDef } from './types';
 
 export const EMPTY = 255;
 
 export const PALETTE_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-
 export const CHAR_TO_INDEX: Record<string, number> = Object.create(null);
 for (let i = 0; i < PALETTE_CHARS.length; i++) {
   CHAR_TO_INDEX[PALETTE_CHARS[i]] = i;
@@ -40,8 +39,21 @@ export function resolveCellColorId(lvl: Pick<LevelDef, 'palette'>, ch: string): 
     const idx = CHAR_TO_INDEX[ch];
     return idx !== undefined && idx < lvl.palette.length ? idx : 0;
   }
-  const legacy = KEY_TO_ID[ch];
-  return legacy !== undefined ? legacy : 0;
+  const id = KEY_TO_ID[ch];
+  return id !== undefined ? id : 0;
+}
+
+export function inferLevelTier(lvl: Pick<LevelDef, 'tier' | 'art'>): DifficultyTier {
+  if (lvl.tier) return lvl.tier;
+  const rows = lvl.art.length;
+  const cols = rows > 0 ? lvl.art[0].length : 0;
+  const total = rows * cols;
+  if (total <= 180) return 'iniciante';
+  if (total <= 360) return 'aprendiz';
+  if (total <= 680) return 'intermediario';
+  if (total <= 1200) return 'avancado';
+  if (total <= 2000) return 'profissional';
+  return 'lendario';
 }
 
 export function shadeHex(hex: string, amount: number): string {

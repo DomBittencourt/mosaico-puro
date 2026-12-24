@@ -16,8 +16,6 @@ export interface LevelDef {
   tier?: DifficultyTier;
   category?: LevelCategory;
   badge?: string;
-  imageUrl?: string;
-  imageCrop?: readonly [number, number, number, number];
   palette?: readonly string[];
   trayCols: number;
   trayRows: number;
@@ -49,7 +47,6 @@ export interface SaveStateV8 {
   best60s: number;
   /** ISO YYYY-MM-DD dates completed in Daily Challenge */
   dailyHistory: string[];
-  /** Continuous auto-save of in-progress boards keyed by `${mode}:${levelId}` */
   inProgress?: Record<string, InProgressEntry>;
   audioMuted?: boolean;
   hapticsEnabled?: boolean;

@@ -22,36 +22,24 @@ export function createDefaultSaveState(): SaveStateV8 {
 
 export function encodeUint8B64(arr: Uint8Array): string {
   let bin = '';
-  for (let i = 0; i < arr.length; i++) {
-    bin += String.fromCharCode(arr[i]);
-  }
+  for (let i = 0; i < arr.length; i++) bin += String.fromCharCode(arr[i]);
   if (typeof btoa === 'function') return btoa(bin);
   return Buffer.from(arr).toString('base64');
 }
 
 export function decodeUint8B64(b64: string, expectedLen: number): Uint8Array | null {
   try {
-    let bin = '';
-    if (typeof atob === 'function') {
-      bin = atob(b64);
-    } else {
-      bin = Buffer.from(b64, 'base64').toString('binary');
-    }
+    const bin =
+      typeof atob === 'function' ? atob(b64) : Buffer.from(b64, 'base64').toString('binary');
     if (bin.length !== expectedLen) return null;
     const out = new Uint8Array(expectedLen);
-    for (let i = 0; i < expectedLen; i++) {
-      out[i] = bin.charCodeAt(i) & 255;
-    }
+    for (let i = 0; i < expectedLen; i++) out[i] = bin.charCodeAt(i) & 255;
     return out;
   } catch {
     return null;
   }
 }
 
-/**
- * Pure, deterministic migration from legacy v7 (or partial saves) to v8.
- * Preserves 100% of player progress and repairs mode-scoped completion keys.
- */
 export function migrateSaveData(raw: unknown, maxClassicLevels = 64): SaveStateV8 {
   const base = createDefaultSaveState();
   if (!raw || typeof raw !== 'object') return base;

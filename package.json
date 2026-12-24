@@ -6,6 +6,7 @@
   "description": "Mosaico Puro — Jogo de mosaico tátil pastel-esmalte para Android, iOS e YouTube Playables",
   "scripts": {
     "dev": "vite --port 5180",
+    "studio": "node scripts/dev-studio-server.mjs",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "build:playables": "tsc --noEmit && vite build --base=./",

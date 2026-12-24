@@ -1,23 +1,11 @@
-const CACHE_NAME = 'mosaico-puro-v2-hd';
+const CACHE_NAME = 'mosaico-puro-v3';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './icons/apple-touch-icon.png',
   './icons/icon-192.png',
-  './icons/icon-512.png',
-  './artworks/falesias-esmeralda.jpg',
-  './artworks/farol-mare-dourada.jpg',
-  './artworks/portal-lago-carmesim.jpg',
-  './artworks/dunas-lua-cheia.jpg',
-  './artworks/vale-sol-poente.jpg',
-  './artworks/expresso-baia-azul.jpg',
-  './artworks/refugio-aurora.jpg',
-  './artworks/santuario-cachoeiras.jpg',
-  './artworks/mirante-serra-dourada.jpg',
-  './artworks/veleiro-nuvens-altas.jpg',
-  './artworks/vila-crepusculo.jpg',
-  './artworks/cidadela-ceu-antigo.jpg'
+  './icons/icon-512.png'
 ];
 
 self.addEventListener('install', (event) => {
@@ -46,7 +34,6 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Network-first for HTML navigation so updates land immediately on iPhone/Android PWA
   if (req.mode === 'navigate' || req.destination === 'document') {
     event.respondWith(
       fetch(req)
@@ -62,7 +49,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first with background refresh for hashed bundles, icons & HD artworks
   event.respondWith(
     caches.match(req).then((cached) => {
       const networkFetch = fetch(req)
