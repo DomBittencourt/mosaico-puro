@@ -53,6 +53,86 @@ p {
   text-wrap: pretty;
 }
 
+/* SPLASH / LOADING SCREEN (Renders at 0ms, fades smoothly after boot) */
+#app-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: var(--paper);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  transition: opacity 0.36s var(--ease-soft), transform 0.36s var(--ease-soft);
+}
+
+#app-splash.done {
+  opacity: 0;
+  transform: scale(1.04);
+  pointer-events: none;
+}
+
+.splash-emblem {
+  display: grid;
+  grid-template-columns: repeat(3, 22px);
+  grid-template-rows: repeat(3, 22px);
+  gap: 5px;
+  padding: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 18px;
+  box-shadow: 0 14px 32px rgba(30, 29, 27, 0.10);
+}
+
+.splash-emblem span {
+  border-radius: 6px;
+  background: var(--c, #6ec3ff);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.52), 0 2px 4px rgba(30, 29, 27, 0.14);
+  animation: splashSnap 0.52s var(--ease-soft) both;
+  animation-delay: var(--d, 0ms);
+}
+
+@keyframes splashSnap {
+  0% {
+    opacity: 0;
+    transform: scale(0.45) translateY(-6px);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.08) translateY(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.splash-title {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink-strong);
+}
+
+.splash-track {
+  width: 132px;
+  height: 3px;
+  border-radius: 99px;
+  background: rgba(30, 29, 27, 0.10);
+  overflow: hidden;
+}
+
+.splash-bar {
+  height: 100%;
+  width: 28%;
+  border-radius: 99px;
+  background: var(--ink-strong);
+  transition: width 0.32s var(--ease-soft);
+}
+
 /* FULLSCREEN MOSAIC BACKGROUND (GAMEPLAY) */
 #app {
   position: fixed;
@@ -70,6 +150,36 @@ canvas#board {
   display: block;
   touch-action: none;
   cursor: pointer;
+  transition: transform 0.34s var(--ease-soft), opacity 0.28s ease;
+}
+
+canvas#board.entering {
+  opacity: 0.72;
+  transform: scale(0.95);
+}
+
+/* DISCREET AUTO-FADING GAME TOAST */
+.game-toast {
+  position: fixed;
+  top: max(62px, calc(env(safe-area-inset-top, 0px) + 56px));
+  left: 50%;
+  transform: translate(-50%, -8px);
+  z-index: 20;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(23, 22, 20, 0.88);
+  color: #faf8f3;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.22s ease, transform 0.24s var(--ease-soft);
+}
+
+.game-toast.visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
 }
 
 /* FLOATING TOP HUD (GAMEPLAY — Crisp opaque warm cream, zero AI glassmorphism) */
@@ -336,7 +446,7 @@ canvas#board {
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(23, 22, 20, 0.48);
+  background: rgba(20, 19, 18, 0.68);
   z-index: 30;
   opacity: 0;
   pointer-events: none;
@@ -513,11 +623,6 @@ canvas#board {
   height: 100%;
   background: #cfe8ff;
   overflow: hidden;
-  --drawer-top: 50.5%;
-}
-
-#hub-screen.drawer-expanded .hub-shell {
-  --drawer-top: max(64px, calc(env(safe-area-inset-top, 0px) + 52px));
 }
 
 /* TOP LIVE INTERACTIVE MOSAIC STAGE */
@@ -648,12 +753,12 @@ canvas#hub-live-mosaic {
   transform: scale(0.94);
 }
 
-/* EDITORIAL PAPER DRAWER RISING OVER THE LIVE MOSAIC */
+/* EDITORIAL PAPER DRAWER RISING OVER THE LIVE MOSAIC (100% GPU translate3d, 60/120fps) */
 .mesa-drawer {
   position: absolute;
   left: 0;
   right: 0;
-  top: var(--drawer-top);
+  top: max(64px, calc(env(safe-area-inset-top, 0px) + 52px));
   bottom: 0;
   background: var(--paper);
   border-top-left-radius: 28px;
@@ -663,20 +768,39 @@ canvas#hub-live-mosaic {
   display: flex;
   flex-direction: column;
   z-index: 6;
-  transition: top 0.34s var(--ease-soft);
+  transform: translate3d(0, var(--drawer-y, 44%), 0);
+  will-change: transform;
+  transition: transform 0.34s var(--ease-soft);
+}
+
+#hub-screen.drawer-expanded .mesa-drawer {
+  transform: translate3d(0, 0, 0);
+}
+
+.mesa-drawer.dragging {
+  transition: none;
 }
 
 .drawer-handle-btn {
   flex: 0 0 auto;
   width: 100%;
-  height: 28px;
+  height: 34px;
   border: none;
   background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
+  cursor: grab;
   padding: 0;
+  touch-action: none;
+}
+
+.drawer-handle-btn:active {
+  cursor: grabbing;
+}
+
+.drawer-head {
+  touch-action: none;
 }
 
 .drawer-handle {
@@ -897,6 +1021,12 @@ canvas#hub-live-mosaic {
 .art-pill.done {
   background: #e6f9f0;
   color: #116b41;
+}
+
+.art-pill.in-progress {
+  background: #171614;
+  color: #ffd799;
+  border: 1px solid rgba(255, 215, 153, 0.35);
 }
 
 .art-pill.mystery {
@@ -1219,10 +1349,26 @@ canvas#hub-live-mosaic {
 }
 
 .reveal-meta {
-  margin: 0 0 16px;
+  margin: 0 0 12px;
   font-size: 12.5px;
   font-weight: 600;
   color: var(--muted);
+}
+
+.reveal-prog-wrap {
+  width: 100%;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--paper-soft);
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+
+.reveal-prog-bar {
+  height: 100%;
+  width: 0%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #56b6ff 0%, #ffd046 55%, #47cf95 100%);
 }
 
 .mote {

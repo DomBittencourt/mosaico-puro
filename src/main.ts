@@ -144,6 +144,11 @@ export function startMosaicoPuroApp(): void {
   const winStat2Label = document.getElementById('win-stat2-label')!;
 
   const hubScreen = document.getElementById('hub-screen')!;
+  const hubShellEl = hubScreen.querySelector('.hub-shell') as HTMLElement | null;
+  const mesaDrawerEl = document.getElementById('mesa-drawer') as HTMLElement | null;
+  const drawerHeadEl = mesaDrawerEl?.querySelector('.drawer-head') as HTMLElement | null;
+  const appSplashEl = document.getElementById('app-splash');
+  const splashBarEl = document.getElementById('splash-bar') as HTMLElement | null;
   const hubLiveCanvas = document.getElementById('hub-live-mosaic') as HTMLCanvasElement | null;
   const liveMesa = hubLiveCanvas ? new LiveMesaBoard(hubLiveCanvas) : null;
   const hubTitleEl = document.getElementById('hub-title')!;
@@ -161,6 +166,10 @@ export function startMosaicoPuroApp(): void {
   const revealKicker = document.getElementById('reveal-kicker')!;
   const revealTitle = document.getElementById('reveal-title')!;
   const revealMeta = document.getElementById('reveal-meta')!;
+  const revealProgWrap = document.getElementById('reveal-prog-wrap') as HTMLElement | null;
+  const revealProgBar = document.getElementById('reveal-prog-bar') as HTMLElement | null;
+  const btnStartRevealed = document.getElementById('btn-start-revealed') as HTMLButtonElement;
+  const btnRestartRevealed = document.getElementById('btn-restart-revealed') as HTMLButtonElement | null;
 
   let saveState: SaveStateV8 = createDefaultSaveState();
   let activePalette: readonly string[] = COLOR_HEX;
@@ -274,31 +283,64 @@ export function startMosaicoPuroApp(): void {
   let pendingRevealDaily = false;
   let revealAnimating = false;
 
+  let toastTimer: ReturnType<typeof setTimeout> | null = null;
+  function showToast(msg: string, durationMs = 1700): void {
+    if (!uiHint) return;
+    if (toastTimer !== null) clearTimeout(toastTimer);
+    if (!msg) {
+      uiHint.classList.remove('visible');
+      return;
+    }
+    uiHint.textContent = msg;
+    uiHint.classList.add('visible');
+    toastTimer = setTimeout(() => {
+      uiHint.classList.remove('visible');
+      toastTimer = null;
+    }, durationMs);
+  }
+
   function getMaxZoom(): number {
     return Math.max(3.5, Math.min(7.5, 48 / Math.max(4, layout.cellSize)));
   }
 
   function persistInProgress(immediate = false): void {
     if (game.mode !== 'classico' && game.mode !== 'zen') return;
-    if (game.status !== 'playing' || game.flying.length > 0) return;
+    if (game.status !== 'playing') return;
     const lvl = game.activeCatalog[game.levelIdx];
     if (!lvl) return;
-    let lockedCnt = 0;
-    for (let i = 0; i < game.total; i++) if (game.locked[i]) lockedCnt++;
-    if ((lockedCnt === 0 && game.moves === 0) || lockedCnt >= game.total) return;
-    if (!saveState.inProgress) saveState.inProgress = {};
+
+    // Build a lossless snapshot even if beads are currently mid-flight or lifted!
     const cleanBead = new Uint8Array(game.bead);
+    const cleanLocked = new Uint8Array(game.locked);
+    const cleanTray = game.tray.slice();
+
     if (game.selection && game.selection.source === 'grid') {
       for (let i = 0; i < game.selection.items.length; i++) {
         cleanBead[game.selection.items[i]] = game.selection.color;
       }
     }
+    for (let i = 0; i < game.flying.length; i++) {
+      const fl = game.flying[i];
+      if (fl.dstType === 0) {
+        cleanBead[fl.dstIdx] = fl.color;
+        cleanLocked[fl.dstIdx] = 1;
+      } else {
+        cleanTray.push(fl.color);
+      }
+    }
+    cleanTray.sort((a, b) => a - b);
+
+    let lockedCnt = 0;
+    for (let i = 0; i < game.total; i++) if (cleanLocked[i]) lockedCnt++;
+    if ((lockedCnt === 0 && game.moves === 0 && cleanTray.length === 0) || lockedCnt >= game.total) return;
+
+    if (!saveState.inProgress) saveState.inProgress = {};
     saveState.inProgress[`${game.mode}:${lvl.id}`] = {
       beadB64: encodeUint8B64(cleanBead),
-      lockedB64: encodeUint8B64(game.locked),
-      tray: game.tray.slice(),
+      lockedB64: encodeUint8B64(cleanLocked),
+      tray: cleanTray.slice(0, game.trayCap),
       moves: game.moves,
-      peakTray: game.peakTray,
+      peakTray: Math.max(game.peakTray, cleanTray.length),
       elapsedSec: game.elapsedSec,
       activeZenColor: game.activeZenColor,
       updatedAt: Date.now()
@@ -882,7 +924,7 @@ export function startMosaicoPuroApp(): void {
 
     AudioFX.playGrandWin();
     Bridge.hapticTap('finale');
-    uiHint.textContent = '✦ Mosaico 100% Restaurado! ✦';
+    showToast('✦ Mosaico 100% Restaurado! ✦', 2000);
 
     const midR = (game.rows - 1) * 0.5;
     const midC = (game.cols - 1) * 0.5;
@@ -1007,11 +1049,9 @@ export function startMosaicoPuroApp(): void {
       if (!intro.soundPlayed && intro.t >= 0.72) {
         intro.soundPlayed = true;
         AudioFX.playTornado();
-        uiHint.textContent = 'Um redemoinho está surgindo...';
       }
       if (!intro.flingHint && intro.t >= 1.48) {
         intro.flingHint = true;
-        uiHint.textContent = 'As pedrinhas voaram por todo lado!';
         game.boardPulse = Math.max(game.boardPulse, 0.22);
       }
       if (intro.t >= 0.75 && intro.t <= 2.15 && Math.random() < 0.68) {
@@ -1028,10 +1068,6 @@ export function startMosaicoPuroApp(): void {
         game.status = 'playing';
         boardDirty = true;
         game.boardPulse = 0.3;
-        uiHint.textContent =
-          game.mode === 'rapida-cor'
-            ? 'Toque nas pedrinhas da cor da onda!'
-            : 'Toque para levantar • Pinça ou scroll para zoom';
         AudioFX.playLift(5);
         updateHUD();
       }
@@ -1630,13 +1666,15 @@ export function startMosaicoPuroApp(): void {
               : `Nível ${safeIdx + 1}`;
     uiLevel.textContent = modeTag;
     uiName.textContent = `${lvl.name} (${game.cols}×${game.rows})`;
-    uiHint.textContent = allowTornado
-      ? 'Observe a paisagem...'
-      : mode === 'zen'
-        ? 'Toque ou deslize nas casas do número ativo'
-        : mode === 'rapida-cor'
-          ? 'Toque nas pedrinhas da cor da onda!'
-          : 'Toque para levantar • Pinça ou scroll para zoom';
+    if (resumed) {
+      let ok = 0;
+      for (let i = 0; i < game.total; i++) if (game.locked[i]) ok++;
+      const pct = Math.max(1, Math.round((ok / Math.max(1, game.total)) * 100));
+      showToast(`Continuando • ${pct}%`, 1600);
+      game.boardPulse = 0.25;
+    } else {
+      showToast('');
+    }
 
     if (mode === 'classico') {
       saveState.currentLevel = safeIdx;
@@ -1671,7 +1709,6 @@ export function startMosaicoPuroApp(): void {
     game.selection = null;
     if (!silent) {
       AudioFX.playLower();
-      uiHint.textContent = 'Toque para levantar • Pinça ou scroll para zoom';
     }
     updateHUD();
     requestRender();
@@ -1707,10 +1744,6 @@ export function startMosaicoPuroApp(): void {
     spawnSparks(liftPt.x, liftPt.y, colorHex(game.bead[cellIdx]), 4, false);
     AudioFX.playLift(cluster.length);
     Bridge.hapticTap('light');
-    uiHint.textContent =
-      cluster.length > 1
-        ? `${cluster.length} flutuando — encaixe na cor certa ou bandeja`
-        : '1 flutuando — encaixe na cor certa ou bandeja';
     updateHUD();
     requestRender();
   }
@@ -1737,7 +1770,6 @@ export function startMosaicoPuroApp(): void {
     trayDirty = true;
     AudioFX.playLift(items.length);
     Bridge.hapticTap('light');
-    uiHint.textContent = `${items.length} da bandeja flutuando — encaixe na cor certa`;
     updateHUD();
     requestRender();
   }
@@ -1749,7 +1781,7 @@ export function startMosaicoPuroApp(): void {
       game.wrongFlash = { cellIdx, t: 0, dur: 0.28 };
       AudioFX.playBlocked();
       Bridge.hapticTap('warning');
-      uiHint.textContent = 'Só pode encaixar na localização da cor certa!';
+      showToast('Só encaixa na cor certa', 1300);
       requestRender();
       return;
     }
@@ -1847,10 +1879,8 @@ export function startMosaicoPuroApp(): void {
     }
     if (sel.items.length === 0) {
       game.selection = null;
-      uiHint.textContent = 'Encaixe perfeito!';
-    } else {
-      uiHint.textContent = `Moveu ${moveCount} — ${sel.items.length} flutuando`;
     }
+    persistInProgress(true);
     updateHUD();
     requestRender();
   }
@@ -1865,7 +1895,7 @@ export function startMosaicoPuroApp(): void {
       game.trayShake = 0.26;
       AudioFX.playBlocked();
       Bridge.hapticTap('warning');
-      uiHint.textContent = 'Bandeja cheia — encaixe nas cores certas';
+      showToast('Bandeja cheia!', 1400);
       requestRender();
       return;
     }
@@ -1911,11 +1941,12 @@ export function startMosaicoPuroApp(): void {
     game.snapStreak = 0;
     if (sel.items.length === 0) {
       game.selection = null;
-      uiHint.textContent = moveCount === free ? 'Bandeja cheia!' : `${moveCount} na bandeja`;
+      if (moveCount === free) showToast('Bandeja cheia!', 1400);
     } else {
       game.trayShake = 0.2;
-      uiHint.textContent = `Couberam ${moveCount} — ${sel.items.length} flutuando`;
+      showToast('Bandeja cheia!', 1400);
     }
+    persistInProgress(true);
     updateHUD();
     requestRender();
   }
@@ -2945,6 +2976,8 @@ export function startMosaicoPuroApp(): void {
     }, 520);
   }
 
+  let pendingRevealState: 'new' | 'in-progress' | 'completed' = 'new';
+
   function showRevealShowcase(modeKey: HubMode, idx: number, isDaily = false): void {
     pendingRevealMode = modeKey;
     pendingRevealIdx = idx;
@@ -2953,6 +2986,9 @@ export function startMosaicoPuroApp(): void {
     const lvl = catalog[idx];
     const rows = lvl.art.length;
     const cols = lvl.art[0].length;
+    const isDone = isLevelCompletedForHub(modeKey, idx);
+    const progPct = getSavedProgressPct(modeKey, lvl);
+
     drawArtThumb(revealCanvas, lvl, 280, true);
     const mLabel =
       modeKey === 'zen'
@@ -2962,14 +2998,48 @@ export function startMosaicoPuroApp(): void {
             ? 'Relâmpago por Cor'
             : 'Sprint 8×8'
           : 'Modo Clássico';
-    revealKicker.textContent = `${mLabel}${lvl.category ? ' • ' + lvl.category : ''}`;
+
     revealTitle.textContent = lvl.name;
-    revealMeta.textContent = `${cols}×${rows} • ${rows * cols} pedrinhas`;
+
+    if (progPct > 0 && !isDone) {
+      pendingRevealState = 'in-progress';
+      revealKicker.textContent = `${mLabel} • Em andamento`;
+      revealMeta.textContent = `${progPct}% restaurado • ${cols}×${rows} (${(rows * cols).toLocaleString('pt-BR')} pedrinhas)`;
+      if (revealProgWrap && revealProgBar) {
+        revealProgWrap.style.display = 'block';
+        revealProgBar.style.width = `${progPct}%`;
+      }
+      btnStartRevealed.textContent = `Continuar (${progPct}%)`;
+      if (btnRestartRevealed) btnRestartRevealed.style.display = 'block';
+    } else if (isDone) {
+      pendingRevealState = 'completed';
+      revealKicker.textContent = `${mLabel} • Obra Concluída ✓`;
+      revealMeta.textContent = `${cols}×${rows} • ${(rows * cols).toLocaleString('pt-BR')} pedrinhas restauradas`;
+      if (revealProgWrap) revealProgWrap.style.display = 'none';
+      btnStartRevealed.textContent = 'Jogar Novamente';
+      if (btnRestartRevealed) btnRestartRevealed.style.display = 'none';
+    } else {
+      pendingRevealState = 'new';
+      revealKicker.textContent = `${mLabel}${lvl.category ? ' • ' + lvl.category : ''}`;
+      revealMeta.textContent = `${cols}×${rows} • ${(rows * cols).toLocaleString('pt-BR')} pedrinhas`;
+      if (revealProgWrap) revealProgWrap.style.display = 'none';
+      btnStartRevealed.textContent = 'Iniciar';
+      if (btnRestartRevealed) btnRestartRevealed.style.display = 'none';
+    }
+
     ovReveal.classList.add('visible');
   }
 
   let stageLevelIdx = 0;
   let drawerExpanded = false;
+  let collapsedDrawerY = 340;
+
+  function syncDrawerMetrics(): void {
+    if (!mesaDrawerEl) return;
+    const shellH = hubShellEl?.clientHeight || window.innerHeight || 844;
+    collapsedDrawerY = Math.max(180, Math.round(shellH * 0.43));
+    mesaDrawerEl.style.setProperty('--drawer-y', `${collapsedDrawerY}px`);
+  }
 
   function syncMesaStage(modeKey: HubMode, idx: number): void {
     const catalog = getCatalogForMode(modeKey);
@@ -2991,7 +3061,15 @@ export function startMosaicoPuroApp(): void {
     hubTitleEl.textContent = lvl.name;
     if (btnMesaPlay) {
       const progPct = getSavedProgressPct(modeKey, lvl);
-      btnMesaPlay.textContent = progPct > 0 ? `Continuar • ${progPct}%` : revealed ? 'Jogar' : 'Revelar';
+      const isDone = isLevelCompletedForHub(modeKey, safeIdx);
+      btnMesaPlay.textContent =
+        progPct > 0
+          ? `Continuar • ${progPct}%`
+          : isDone
+            ? 'Ver Obra'
+            : revealed
+              ? 'Jogar'
+              : 'Revelar';
     }
     liveMesa?.setArtwork(lvl);
   }
@@ -3005,6 +3083,7 @@ export function startMosaicoPuroApp(): void {
     const mk = modeKey || activeHubMode;
     const isDone = isLevelCompletedForHub(mk, idx);
     const revealed = isLevelRevealed(mk, idx);
+    const progPct = getSavedProgressPct(mk, lvl);
     const isOnStage = mk === activeHubMode && idx === stageLevelIdx;
     const card = document.createElement('button');
     card.type = 'button';
@@ -3025,6 +3104,11 @@ export function startMosaicoPuroApp(): void {
       const pill = document.createElement('span');
       pill.className = 'art-pill done';
       pill.textContent = 'Concluída ✓';
+      wrap.appendChild(pill);
+    } else if (progPct > 0) {
+      const pill = document.createElement('span');
+      pill.className = 'art-pill in-progress';
+      pill.textContent = `Em curso • ${progPct}%`;
       wrap.appendChild(pill);
     } else if (!revealed) {
       const pill = document.createElement('span');
@@ -3059,8 +3143,8 @@ export function startMosaicoPuroApp(): void {
         triggerCardRippleReveal(card, wrap, mk, idx, e.clientX, e.clientY, isDaily);
       } else {
         AudioFX.playUiTick(2);
-        const targetPlayMode: PlayMode = mk === 'rapida' ? activeQuickArtMode : mk;
-        openGameLevel(idx, false, targetPlayMode, mk, isDaily);
+        Bridge.hapticTap('light');
+        showRevealShowcase(mk, idx, isDaily);
       }
     });
     return card;
@@ -3387,7 +3471,8 @@ export function startMosaicoPuroApp(): void {
     forceTornado?: boolean,
     playMode?: PlayMode,
     hubBucket?: HubMode,
-    isDaily = false
+    isDaily = false,
+    allowResume = true
   ): void {
     const pm: PlayMode =
       playMode || (activeHubMode === 'rapida' ? activeQuickArtMode : activeHubMode);
@@ -3403,23 +3488,118 @@ export function startMosaicoPuroApp(): void {
     ovReveal.classList.remove('visible');
     hubOpen = false;
     liveMesa?.stop();
+    canvas.classList.add('entering');
     hubScreen.classList.add('hidden');
-    loadLevel(idx, forceTornado !== undefined ? forceTornado : firstTime, pm, isDaily);
+    loadLevel(idx, forceTornado !== undefined ? forceTornado : firstTime, pm, isDaily, allowResume);
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => canvas.classList.remove('entering'));
+    });
   }
 
   btnMesaPlay?.addEventListener('click', () => {
     AudioFX.unlock();
-    const mk = activeHubMode;
-    const idx = stageLevelIdx;
-    if (!isLevelRevealed(mk, idx)) {
-      showRevealShowcase(mk, idx, false);
-    } else {
-      const targetPlayMode: PlayMode = mk === 'rapida' ? activeQuickArtMode : mk;
-      openGameLevel(idx, false, targetPlayMode, mk, false);
-    }
+    AudioFX.playUiTick(2);
+    Bridge.hapticTap('light');
+    showRevealShowcase(activeHubMode, stageLevelIdx, false);
   });
 
+  // 1:1 GPU Touch Drag-to-Expand & Drag-to-Collapse on the Bottom Drawer!
+  let drawerDrag: {
+    id: number;
+    startY: number;
+    startOffset: number;
+    lastY: number;
+    lastTime: number;
+    velocity: number;
+    moved: boolean;
+  } | null = null;
+  let suppressDrawerClick = false;
+
+  function startDrawerDrag(e: PointerEvent): void {
+    if (!mesaDrawerEl) return;
+    syncDrawerMetrics();
+    const isExpandedNow = hubScreen.classList.contains('drawer-expanded');
+    drawerDrag = {
+      id: e.pointerId,
+      startY: e.clientY,
+      startOffset: isExpandedNow ? 0 : collapsedDrawerY,
+      lastY: e.clientY,
+      lastTime: performance.now(),
+      velocity: 0,
+      moved: false
+    };
+  }
+
+  function moveDrawerDrag(e: PointerEvent): void {
+    if (!drawerDrag || drawerDrag.id !== e.pointerId || !mesaDrawerEl) return;
+    const dy = e.clientY - drawerDrag.startY;
+    if (!drawerDrag.moved && Math.abs(dy) < 7) return;
+    if (!drawerDrag.moved) {
+      drawerDrag.moved = true;
+      mesaDrawerEl.classList.add('dragging');
+      try {
+        mesaDrawerEl.setPointerCapture(e.pointerId);
+      } catch {}
+    }
+    const now = performance.now();
+    const dt = Math.max(1, now - drawerDrag.lastTime);
+    drawerDrag.velocity = (e.clientY - drawerDrag.lastY) / dt;
+    drawerDrag.lastY = e.clientY;
+    drawerDrag.lastTime = now;
+
+    let nextY = drawerDrag.startOffset + dy;
+    // Soft rubber-band resistance past limits
+    if (nextY < 0) nextY *= 0.22;
+    else if (nextY > collapsedDrawerY) nextY = collapsedDrawerY + (nextY - collapsedDrawerY) * 0.22;
+    mesaDrawerEl.style.transform = `translate3d(0, ${nextY.toFixed(1)}px, 0)`;
+  }
+
+  function endDrawerDrag(e: PointerEvent): void {
+    if (!drawerDrag || drawerDrag.id !== e.pointerId || !mesaDrawerEl) return;
+    const drag = drawerDrag;
+    drawerDrag = null;
+    mesaDrawerEl.classList.remove('dragging');
+    mesaDrawerEl.style.removeProperty('transform');
+    try {
+      mesaDrawerEl.releasePointerCapture(e.pointerId);
+    } catch {}
+    if (!drag.moved) return;
+
+    suppressDrawerClick = true;
+    setTimeout(() => {
+      suppressDrawerClick = false;
+    }, 60);
+
+    const endY = drag.startOffset + (e.clientY - drag.startY);
+    const shouldExpand =
+      drag.velocity < -0.35
+        ? true
+        : drag.velocity > 0.35
+          ? false
+          : endY < collapsedDrawerY * 0.55;
+
+    if (!shouldExpand && activeHubTab !== 'biblioteca') {
+      activeHubTab = 'biblioteca';
+      drawerExpanded = false;
+    } else {
+      drawerExpanded = shouldExpand;
+    }
+    Bridge.hapticTap('light');
+    renderHub();
+  }
+
+  btnDrawerToggle?.addEventListener('pointerdown', startDrawerDrag);
+  drawerHeadEl?.addEventListener('pointerdown', (e) => {
+    const target = e.target as HTMLElement | null;
+    if (target && target.closest('button')) return;
+    startDrawerDrag(e);
+  });
+  window.addEventListener('pointermove', moveDrawerDrag);
+  window.addEventListener('pointerup', endDrawerDrag);
+  window.addEventListener('pointercancel', endDrawerDrag);
+
   btnDrawerToggle?.addEventListener('click', () => {
+    if (suppressDrawerClick) return;
     AudioFX.unlock();
     AudioFX.playUiTick(1);
     Bridge.hapticTap('light');
@@ -3450,11 +3630,27 @@ export function startMosaicoPuroApp(): void {
     });
   });
 
-  document.getElementById('btn-start-revealed')!.addEventListener('click', () => {
+  btnStartRevealed.addEventListener('click', () => {
     AudioFX.unlock();
     const pm: PlayMode =
       pendingRevealMode === 'rapida' ? activeQuickArtMode : pendingRevealMode;
-    openGameLevel(pendingRevealIdx, true, pm, pendingRevealMode, pendingRevealDaily);
+    if (pendingRevealState === 'in-progress') {
+      openGameLevel(pendingRevealIdx, false, pm, pendingRevealMode, pendingRevealDaily, true);
+    } else {
+      // Both New and Completed ("Jogar Novamente") launch cleanly with full Tornado intro!
+      const cat = getCatalogForMode(pendingRevealMode);
+      clearInProgress(pm, cat[pendingRevealIdx]);
+      openGameLevel(pendingRevealIdx, true, pm, pendingRevealMode, pendingRevealDaily, false);
+    }
+  });
+
+  btnRestartRevealed?.addEventListener('click', () => {
+    AudioFX.unlock();
+    const pm: PlayMode =
+      pendingRevealMode === 'rapida' ? activeQuickArtMode : pendingRevealMode;
+    const cat = getCatalogForMode(pendingRevealMode);
+    clearInProgress(pm, cat[pendingRevealIdx]);
+    openGameLevel(pendingRevealIdx, true, pm, pendingRevealMode, pendingRevealDaily, false);
   });
 
   document.getElementById('btn-close-revealed')!.addEventListener('click', () => {
@@ -3497,6 +3693,9 @@ export function startMosaicoPuroApp(): void {
   // BOOTSTRAP & MOBILE LIFECYCLE
   // =========================================================================
   async function boot(): Promise<void> {
+    const bootStartedAt = performance.now();
+    if (splashBarEl) splashBarEl.style.width = '58%';
+
     saveState = await Bridge.loadData(LEVELS.length);
     Bridge.hapticsEnabled = saveState.hapticsEnabled !== false;
 
@@ -3509,6 +3708,7 @@ export function startMosaicoPuroApp(): void {
         game.hoverCluster = [];
         AudioFX.suspend();
         liveMesa?.stop();
+        persistInProgress(true);
         Bridge.saveData(saveState, true);
         if (rafId === null) render();
       },
@@ -3518,6 +3718,12 @@ export function startMosaicoPuroApp(): void {
         if (needsAnimation()) requestRender();
       }
     );
+
+    // Bulletproof iOS Safari PWA / mobile tab-close persistence
+    window.addEventListener('pagehide', () => persistInProgress(true));
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) persistInProgress(true);
+    });
 
     await Bridge.initNativeShell(() => {
       if (ovReveal.classList.contains('visible')) {
@@ -3533,6 +3739,7 @@ export function startMosaicoPuroApp(): void {
         if (game.selection) {
           clearSelection();
         } else {
+          persistInProgress(true);
           openHub();
         }
         return true;
@@ -3555,6 +3762,7 @@ export function startMosaicoPuroApp(): void {
       computeLayout();
       clampCamera();
       rebuildStaticCaches();
+      syncDrawerMetrics();
       liveMesa?.resize();
       render();
     });
@@ -3563,14 +3771,26 @@ export function startMosaicoPuroApp(): void {
         computeLayout();
         clampCamera();
         rebuildStaticCaches();
+        syncDrawerMetrics();
         liveMesa?.resize();
         render();
       }, 80);
     });
 
+    syncDrawerMetrics();
     loadLevel(saveState.currentLevel, false, 'classico', false);
     openHub();
     Bridge.gameReady();
+
+    if (splashBarEl) splashBarEl.style.width = '100%';
+    if (appSplashEl) {
+      const elapsed = performance.now() - bootStartedAt;
+      const waitMs = Math.max(0, 560 - elapsed);
+      setTimeout(() => {
+        appSplashEl.classList.add('done');
+        setTimeout(() => appSplashEl.remove(), 400);
+      }, waitMs);
+    }
 
     if (
       typeof navigator !== 'undefined' &&

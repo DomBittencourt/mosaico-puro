@@ -14,6 +14,23 @@
 </head>
 <body>
   <div id="app">
+    <!-- SPLASH / LOADING SCREEN -->
+    <div id="app-splash" aria-label="Carregando Mosaico Puro">
+      <div class="splash-emblem" aria-hidden="true">
+        <span style="--c:#6ec3ff;--d:0ms"></span>
+        <span style="--c:#ffd046;--d:60ms"></span>
+        <span style="--c:#f26d5b;--d:120ms"></span>
+        <span style="--c:#8cd959;--d:120ms"></span>
+        <span style="--c:#ffffff;--d:180ms"></span>
+        <span style="--c:#4895ef;--d:240ms"></span>
+        <span style="--c:#56b868;--d:240ms"></span>
+        <span style="--c:#b56b49;--d:300ms"></span>
+        <span style="--c:#2f9e6f;--d:360ms"></span>
+      </div>
+      <div class="splash-title">Mosaico Puro</div>
+      <div class="splash-track"><div class="splash-bar" id="splash-bar"></div></div>
+    </div>
+
     <canvas id="board" aria-label="Mosaico Puro - Tela Cheia"></canvas>
 
     <!-- HUB MESA VIVA FULL-BLEED (Opção B Oficial) -->
@@ -110,10 +127,12 @@
       </div>
     </div>
 
+    <!-- DISCREET AUTO-FADING TOAST (Zero permanent clutter over gameplay) -->
+    <div class="game-toast" id="ui-hint" role="status" aria-live="polite"></div>
+
     <!-- FLOATING BOTTOM POP-UP DOCK -->
     <div class="hud-bottom">
       <div class="status-row">
-        <div class="float-pill muted" id="ui-hint">Toque para levantar • Pinça ou scroll para zoom</div>
         <button class="float-pill held-pill" id="ui-held" type="button" title="Clique para soltar seleção">
           <span class="held-swatch" id="ui-held-swatch" aria-hidden="true"></span>
           <span id="ui-held-count">0 flutuando ✕</span>
@@ -128,7 +147,7 @@
       <div id="tray-anchor"></div>
     </div>
 
-    <!-- GRAND REVEAL SHOWCASE MODAL -->
+    <!-- GRAND REVEAL / STATUS / GALLERY SHOWCASE MODAL -->
     <div class="overlay" id="ov-reveal" role="dialog" aria-modal="true" aria-labelledby="reveal-title">
       <div class="reveal-modal">
         <div class="reveal-stage">
@@ -137,7 +156,11 @@
         <span class="reveal-kicker" id="reveal-kicker">Arte Revelada</span>
         <h2 class="reveal-title" id="reveal-title">Casa no Campo</h2>
         <p class="reveal-meta" id="reveal-meta">20×20 • 400 pedrinhas</p>
+        <div class="reveal-prog-wrap" id="reveal-prog-wrap" style="display:none">
+          <div class="reveal-prog-bar" id="reveal-prog-bar"></div>
+        </div>
         <button class="btn-main" id="btn-start-revealed" type="button">Iniciar</button>
+        <button class="btn-alt" id="btn-restart-revealed" type="button" style="display:none">Recomeçar do zero</button>
         <button class="btn-alt" id="btn-close-revealed" type="button">Voltar à Biblioteca</button>
       </div>
     </div>

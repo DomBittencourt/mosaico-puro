@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mosaico-puro-v3-my23qeak';
+const CACHE_NAME = 'mosaico-puro-v4-ux';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
