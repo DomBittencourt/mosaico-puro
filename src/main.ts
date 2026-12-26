@@ -51,6 +51,20 @@ import {
 } from './levels/catalogs';
 import { drawArtThumb, makeTileSprite, rrPath } from './ui/sprites';
 import { LiveMesaBoard } from './ui/liveMesaBoard';
+import {
+  addFeedbackItem,
+  buildGitHubIssueUrl,
+  clearFeedbackPack,
+  downloadPackJson,
+  FEEDBACK_CATEGORIES,
+  formatContextSummary,
+  formatPackMarkdown,
+  loadFeedbackPack,
+  removeFeedbackItem,
+  updateFeedbackAuthor,
+  type FeedbackCategory,
+  type FeedbackContextSnapshot
+} from './feedback/feedbackPack';
 
 interface GameRuntimeState {
   mode: PlayMode;
@@ -2790,7 +2804,14 @@ export function startMosaicoPuroApp(): void {
 
   // Strict Playables Compliance: NEVER call preventDefault() on Escape!
   window.addEventListener('keydown', (e) => {
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    const isTyping = tag === 'TEXTAREA' || tag === 'INPUT';
     if (e.key === 'Escape') {
+      const ovFb = document.getElementById('ov-feedback');
+      if (ovFb && ovFb.classList.contains('visible')) {
+        ovFb.classList.remove('visible');
+        return;
+      }
       if (ovReveal.classList.contains('visible')) {
         ovReveal.classList.remove('visible');
         renderHub();
@@ -2799,7 +2820,7 @@ export function startMosaicoPuroApp(): void {
       }
       return;
     }
-    if (hubOpen) return;
+    if (hubOpen || isTyping) return;
     if (e.key === 'm' || e.key === 'M') {
       AudioFX.unlock();
       toggleMute();
@@ -3690,6 +3711,247 @@ export function startMosaicoPuroApp(): void {
   });
 
   // =========================================================================
+  // PACOTE DE OBSERVAÇÕES (FEEDBACK ASSÍNCRONO DO USUÁRIO)
+  // =========================================================================
+  const ovFeedback = document.getElementById('ov-feedback');
+  const btnHubFeedback = document.getElementById('btn-hub-feedback') as HTMLButtonElement | null;
+  const btnGameFeedback = document.getElementById('btn-game-feedback') as HTMLButtonElement | null;
+  const fbCountHub = document.getElementById('fb-count-hub') as HTMLElement | null;
+  const fbCountGame = document.getElementById('fb-count-game') as HTMLElement | null;
+  const fbTabPack = document.getElementById('fb-tab-pack') as HTMLButtonElement | null;
+  const fbPaneAdd = document.getElementById('fb-pane-add') as HTMLElement | null;
+  const fbPanePack = document.getElementById('fb-pane-pack') as HTMLElement | null;
+  const fbCtxPill = document.getElementById('fb-ctx-pill') as HTMLElement | null;
+  const fbCatsEl = document.getElementById('fb-cats') as HTMLElement | null;
+  const fbNoteEl = document.getElementById('fb-note') as HTMLTextAreaElement | null;
+  const fbAuthorEl = document.getElementById('fb-author') as HTMLInputElement | null;
+  const fbListEl = document.getElementById('fb-list') as HTMLElement | null;
+  const fbStatusEl = document.getElementById('fb-status') as HTMLElement | null;
+  const fbPackStatusEl = document.getElementById('fb-pack-status') as HTMLElement | null;
+  const btnFbAdd = document.getElementById('btn-fb-add') as HTMLButtonElement | null;
+  const btnFbGithub = document.getElementById('btn-fb-github') as HTMLButtonElement | null;
+  const btnFbShare = document.getElementById('btn-fb-share') as HTMLButtonElement | null;
+  const btnFbDownload = document.getElementById('btn-fb-download') as HTMLButtonElement | null;
+  const btnFbClear = document.getElementById('btn-fb-clear') as HTMLButtonElement | null;
+
+  let activeFbCategory: FeedbackCategory = 'Jogabilidade';
+  let activeFbTab: 'add' | 'pack' = 'add';
+
+  function captureFeedbackContext(): FeedbackContextSnapshot {
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+    const platform = /iPhone|iPad|iPod/i.test(ua)
+      ? 'iOS'
+      : /Android/i.test(ua)
+        ? 'Android'
+        : 'Desktop';
+    const viewport = `${window.innerWidth}×${window.innerHeight}`;
+
+    if (hubOpen) {
+      const cat = getCatalogForMode(activeHubMode);
+      const lvl = cat[stageLevelIdx];
+      return {
+        screen: 'hub',
+        hubTab: activeHubTab,
+        mode: activeHubMode,
+        levelId: lvl?.id,
+        levelName: lvl?.name,
+        grid: lvl ? `${lvl.art[0].length}×${lvl.art.length}` : undefined,
+        tier: lvl ? inferLevelTier(lvl) : undefined,
+        viewport,
+        platform
+      };
+    }
+
+    const lvl = game.activeCatalog[game.levelIdx];
+    let ok = 0;
+    for (let i = 0; i < game.total; i++) if (game.locked[i]) ok++;
+    return {
+      screen: 'jogo',
+      mode: game.mode,
+      levelId: lvl?.id,
+      levelName: lvl?.name,
+      grid: `${game.cols}×${game.rows}`,
+      tier: lvl ? inferLevelTier(lvl) : undefined,
+      progressPct: Math.round((ok / Math.max(1, game.total)) * 100),
+      zoom: game.zoom,
+      viewport,
+      platform
+    };
+  }
+
+  function syncFeedbackBadges(): void {
+    const pack = loadFeedbackPack();
+    const n = pack.items.length;
+    if (fbCountHub) {
+      fbCountHub.textContent = String(n);
+      fbCountHub.style.display = n > 0 ? 'inline-flex' : 'none';
+    }
+    if (fbCountGame) {
+      fbCountGame.textContent = String(n);
+      fbCountGame.style.display = n > 0 ? 'inline-flex' : 'none';
+    }
+    if (fbTabPack) fbTabPack.textContent = `Pacote (${n})`;
+  }
+
+  function renderFeedbackModal(): void {
+    const pack = loadFeedbackPack();
+    syncFeedbackBadges();
+
+    if (fbCtxPill) {
+      fbCtxPill.textContent = formatContextSummary(captureFeedbackContext());
+    }
+
+    if (fbCatsEl) {
+      fbCatsEl.innerHTML = '';
+      FEEDBACK_CATEGORIES.forEach((cat) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'fb-cat-chip' + (activeFbCategory === cat ? ' active' : '');
+        b.textContent = cat;
+        b.addEventListener('click', () => {
+          activeFbCategory = cat;
+          renderFeedbackModal();
+        });
+        fbCatsEl.appendChild(b);
+      });
+    }
+
+    document.querySelectorAll<HTMLButtonElement>('.fb-tab').forEach((t) => {
+      t.classList.toggle('active', t.getAttribute('data-fb-tab') === activeFbTab);
+    });
+    if (fbPaneAdd) fbPaneAdd.style.display = activeFbTab === 'add' ? 'flex' : 'none';
+    if (fbPanePack) fbPanePack.style.display = activeFbTab === 'pack' ? 'flex' : 'none';
+
+    if (fbAuthorEl && document.activeElement !== fbAuthorEl) {
+      fbAuthorEl.value = pack.author;
+    }
+
+    const hasItems = pack.items.length > 0;
+    if (btnFbGithub) btnFbGithub.disabled = !hasItems;
+    if (btnFbShare) btnFbShare.disabled = !hasItems;
+    if (btnFbDownload) btnFbDownload.disabled = !hasItems;
+    if (btnFbClear) btnFbClear.disabled = !hasItems;
+
+    if (fbListEl) {
+      fbListEl.innerHTML = '';
+      if (!hasItems) {
+        const empty = document.createElement('div');
+        empty.className = 'fb-item-ctx';
+        empty.style.padding = '12px 4px';
+        empty.textContent = 'Nenhuma observação no pacote ainda. Anote durante o jogo e envie tudo junto quando terminar.';
+        fbListEl.appendChild(empty);
+      } else {
+        pack.items.forEach((it) => {
+          const row = document.createElement('div');
+          row.className = 'fb-item';
+          row.innerHTML = `
+            <div class="fb-item-top">
+              <span class="fb-item-tag">${it.category}</span>
+              <button class="fb-item-del" type="button" aria-label="Remover observação">✕</button>
+            </div>
+            <div class="fb-item-note"></div>
+            <div class="fb-item-ctx"></div>
+          `;
+          row.querySelector('.fb-item-note')!.textContent = it.note;
+          row.querySelector('.fb-item-ctx')!.textContent = formatContextSummary(it.context);
+          row.querySelector('.fb-item-del')!.addEventListener('click', () => {
+            removeFeedbackItem(it.id);
+            renderFeedbackModal();
+          });
+          fbListEl.appendChild(row);
+        });
+      }
+    }
+  }
+
+  function openFeedbackModal(): void {
+    if (!ovFeedback) return;
+    AudioFX.unlock();
+    AudioFX.playUiTick(1);
+    Bridge.hapticTap('light');
+    if (fbStatusEl) fbStatusEl.textContent = '';
+    if (fbPackStatusEl) fbPackStatusEl.textContent = '';
+    activeFbTab = 'add';
+    renderFeedbackModal();
+    ovFeedback.classList.add('visible');
+  }
+
+  btnHubFeedback?.addEventListener('click', openFeedbackModal);
+  btnGameFeedback?.addEventListener('click', openFeedbackModal);
+  document.getElementById('btn-fb-close')?.addEventListener('click', () => {
+    ovFeedback?.classList.remove('visible');
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('.fb-tab').forEach((t) => {
+    t.addEventListener('click', () => {
+      activeFbTab = (t.getAttribute('data-fb-tab') as 'add' | 'pack') || 'add';
+      renderFeedbackModal();
+    });
+  });
+
+  fbAuthorEl?.addEventListener('input', () => {
+    updateFeedbackAuthor(fbAuthorEl.value);
+  });
+
+  btnFbAdd?.addEventListener('click', () => {
+    if (!fbNoteEl) return;
+    const text = fbNoteEl.value.trim();
+    if (!text) {
+      if (fbStatusEl) fbStatusEl.textContent = 'Escreva uma observação antes de guardar.';
+      return;
+    }
+    const updated = addFeedbackItem(activeFbCategory, text, captureFeedbackContext());
+    fbNoteEl.value = '';
+    Bridge.hapticTap('medium');
+    if (fbStatusEl) fbStatusEl.textContent = `✓ Guardado no pacote (${updated.items.length} no total)`;
+    renderFeedbackModal();
+  });
+
+  btnFbGithub?.addEventListener('click', () => {
+    const pack = loadFeedbackPack();
+    if (!pack.items.length) return;
+    const url = buildGitHubIssueUrl(pack);
+    window.open(url, '_blank', 'noopener');
+    if (fbPackStatusEl) {
+      fbPackStatusEl.textContent = '✓ Pacote aberto no GitHub! Clique em "Create" lá para enviar à caixa do dev.';
+    }
+  });
+
+  btnFbShare?.addEventListener('click', async () => {
+    const pack = loadFeedbackPack();
+    if (!pack.items.length) return;
+    const md = formatPackMarkdown(pack);
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: 'Pacote de Observações — Mosaico Puro', text: md });
+        if (fbPackStatusEl) fbPackStatusEl.textContent = '✓ Pacote compartilhado!';
+        return;
+      } catch {
+        // Fallback to clipboard if user cancels or share fails
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(md);
+      if (fbPackStatusEl) fbPackStatusEl.textContent = '✓ Pacote copiado! Cole no WhatsApp ou no chat.';
+    } catch {
+      if (fbPackStatusEl) fbPackStatusEl.textContent = 'Use "Baixar .json" para salvar o pacote.';
+    }
+  });
+
+  btnFbDownload?.addEventListener('click', () => {
+    const pack = loadFeedbackPack();
+    if (!pack.items.length) return;
+    downloadPackJson(pack);
+    if (fbPackStatusEl) fbPackStatusEl.textContent = '✓ Arquivo .json baixado!';
+  });
+
+  btnFbClear?.addEventListener('click', () => {
+    clearFeedbackPack();
+    if (fbPackStatusEl) fbPackStatusEl.textContent = 'Pacote limpo.';
+    renderFeedbackModal();
+  });
+
+  // =========================================================================
   // BOOTSTRAP & MOBILE LIFECYCLE
   // =========================================================================
   async function boot(): Promise<void> {
@@ -3726,6 +3988,10 @@ export function startMosaicoPuroApp(): void {
     });
 
     await Bridge.initNativeShell(() => {
+      if (ovFeedback && ovFeedback.classList.contains('visible')) {
+        ovFeedback.classList.remove('visible');
+        return true;
+      }
       if (ovReveal.classList.contains('visible')) {
         ovReveal.classList.remove('visible');
         renderHub();
@@ -3778,6 +4044,11 @@ export function startMosaicoPuroApp(): void {
     });
 
     syncDrawerMetrics();
+    if (Bridge.hasYT) {
+      if (btnHubFeedback) btnHubFeedback.style.display = 'none';
+      if (btnGameFeedback) btnGameFeedback.style.display = 'none';
+    }
+    syncFeedbackBadges();
     loadLevel(saveState.currentLevel, false, 'classico', false);
     openHub();
     Bridge.gameReady();

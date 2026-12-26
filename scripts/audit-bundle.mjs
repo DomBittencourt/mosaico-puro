@@ -33,7 +33,8 @@ for (const f of files) {
       if (
         u.startsWith('http://www.w3.org/') ||
         u.includes('capacitorjs.com') ||
-        u.includes('reactjs.org')
+        u.includes('reactjs.org') ||
+        u.startsWith('https://github.com/DomBittencourt/mosaico-puro/issues/new')
       ) {
         continue;
       }
