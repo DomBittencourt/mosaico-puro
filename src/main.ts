@@ -3518,6 +3518,7 @@ export function startMosaicoPuroApp(): void {
   }
 
   btnMesaPlay?.addEventListener('click', () => {
+    if (!hubOpen) return;
     AudioFX.unlock();
     AudioFX.playUiTick(2);
     Bridge.hapticTap('light');

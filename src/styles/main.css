@@ -613,7 +613,12 @@ canvas#board.entering {
 #hub-screen.hidden {
   opacity: 0;
   pointer-events: none;
+  visibility: hidden;
   transform: scale(1.03);
+}
+
+#hub-screen.hidden * {
+  pointer-events: none !important;
 }
 
 /* Mobile-first full-bleed shell; centered editorial stage on desktop */

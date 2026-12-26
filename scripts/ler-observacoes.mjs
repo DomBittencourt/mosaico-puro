@@ -10,14 +10,19 @@ const LOCAL_DIRS = [
 
 console.log('=== CAIXA DE OBSERVAÇÕES — MOSAICO PURO ===\n');
 
-// 1. Read open GitHub Issues labeled "feedback"
+// 1. Read open GitHub Issues labeled "feedback" OR titled "Pacote de Observações..." (mobile Safari strips URL labels)
 try {
   const out = execSync(
-    `gh issue list --repo ${REPO} --label feedback --state open --limit 30 --json number,title,author,createdAt,body`,
+    `gh issue list --repo ${REPO} --state open --limit 40 --json number,title,labels,author,createdAt,body`,
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
   );
-  const issues = JSON.parse(out || '[]');
-  console.log(`[GitHub Issues abertas com label "feedback"]: ${issues.length}\n`);
+  const allIssues = JSON.parse(out || '[]');
+  const issues = allIssues.filter(
+    (iss) =>
+      (iss.labels || []).some((l) => l.name === 'feedback') ||
+      /Pacote de Observa/i.test(iss.title || '')
+  );
+  console.log(`[GitHub Issues abertas de observações]: ${issues.length}\n`);
   for (const iss of issues) {
     console.log(`--------------------------------------------------`);
     console.log(`Issue #${iss.number} | ${iss.title} | ${iss.createdAt}`);
